@@ -3,6 +3,7 @@ import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import FoodItem from '../models/foodItem.model';
 import { catchAsync } from '../utils/catchAsync';
 import { resolveRequestLocation, buildCountryFilter } from '../utils/locationResolver';
+import { escapeRegex } from '../utils/security.util';
 
 class SearchController {
   /**
@@ -11,7 +12,8 @@ class SearchController {
   public globalSearch = catchAsync(async (req: Request, res: Response) => {
     const { q, cuisine } = req.query;
     const { country, countryCode, lat, lng } = resolveRequestLocation(req);
-    const query = q as string;
+    const query = typeof q === 'string' ? escapeRegex(q.trim().slice(0, 100)) : '';
+    const safeCuisine = typeof cuisine === 'string' ? escapeRegex(cuisine.trim().slice(0, 50)) : '';
 
     const countryFilter = buildCountryFilter(country, countryCode);
 
@@ -23,8 +25,8 @@ class SearchController {
         { cuisine: { $regex: query, $options: 'i' } }
       ];
     }
-    if (cuisine) {
-      restaurantQuery.cuisine = { $regex: cuisine as string, $options: 'i' };
+    if (safeCuisine) {
+      restaurantQuery.cuisine = { $regex: safeCuisine, $options: 'i' };
     }
 
     // Handle Geospatial search if coordinates provided

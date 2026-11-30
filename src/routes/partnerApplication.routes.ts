@@ -14,6 +14,7 @@ import {
 import { protect, restrictTo } from '../middleware/auth.middleware';
 import { UserRole } from '../models/user.model';
 import { upload } from '../utils/upload';
+import { otpLimiter } from '../middleware/rateLimiter';
 
 const router = Router();
 
@@ -217,7 +218,7 @@ router.post(
  *       404:
  *         description: Code or email not found
  */
-router.get('/verify-claim', verifyClaimCode);
+router.get('/verify-claim', otpLimiter, verifyClaimCode);
 
 /**
  * @openapi
@@ -273,7 +274,7 @@ router.get('/verify-claim', verifyClaimCode);
  *       404:
  *         description: Profile not found
  */
-router.post('/claim-profile', claimPartnerProfile);
+router.post('/claim-profile', otpLimiter, claimPartnerProfile);
 
 /**
  * @openapi

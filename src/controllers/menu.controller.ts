@@ -9,6 +9,7 @@ import Category from '../models/category.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import { resolveRequestLocation, buildCountryFilter } from '../utils/locationResolver';
 import { processBase64Image } from '../utils/upload';
+import { escapeRegex } from '../utils/security.util';
 
 const categorySchema = z.object({
   name: z.string().min(1, 'Category name is required'),
@@ -223,7 +224,7 @@ class MenuController {
     }
 
     if (search) {
-      query.name = { $regex: new RegExp(String(search), 'i') };
+      query.name = { $regex: new RegExp(escapeRegex(String(search).trim().slice(0, 100)), 'i') };
     }
 
     const foodItems = await FoodItem.find(query)

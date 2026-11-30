@@ -5,6 +5,7 @@ const partnerApplication_controller_1 = require("../controllers/partnerApplicati
 const auth_middleware_1 = require("../middleware/auth.middleware");
 const user_model_1 = require("../models/user.model");
 const upload_1 = require("../utils/upload");
+const rateLimiter_1 = require("../middleware/rateLimiter");
 const router = (0, express_1.Router)();
 /**
  * @openapi
@@ -201,7 +202,7 @@ router.post('/apply', upload_1.upload.fields([
  *       404:
  *         description: Code or email not found
  */
-router.get('/verify-claim', partnerApplication_controller_1.verifyClaimCode);
+router.get('/verify-claim', rateLimiter_1.otpLimiter, partnerApplication_controller_1.verifyClaimCode);
 /**
  * @openapi
  * /api/v1/partners/claim-profile:
@@ -256,7 +257,7 @@ router.get('/verify-claim', partnerApplication_controller_1.verifyClaimCode);
  *       404:
  *         description: Profile not found
  */
-router.post('/claim-profile', partnerApplication_controller_1.claimPartnerProfile);
+router.post('/claim-profile', rateLimiter_1.otpLimiter, partnerApplication_controller_1.claimPartnerProfile);
 /**
  * @openapi
  * /api/v1/partners/opt-out:
@@ -405,6 +406,34 @@ router.get('/applications/:id', auth_middleware_1.protect, (0, auth_middleware_1
  *         description: Application not found
  */
 router.patch('/applications/:id', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), partnerApplication_controller_1.updatePartnerApplicationStatus);
+/**
+ * @openapi
+ * /api/v1/partners/applications/{id}:
+ *   delete:
+ *     tags:
+ *       - Partners
+ *     summary: Delete partner application (Admin only)
+ *     description: Permanently removes a partner onboarding application from the system.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Application ID
+ *     responses:
+ *       200:
+ *         description: Application deleted successfully
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - Admin role required
+ *       404:
+ *         description: Application not found
+ */
+router.delete('/applications/:id', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), partnerApplication_controller_1.deletePartnerApplication);
 /**
  * @openapi
  * /api/v1/partners/applications/{id}/grant-access:

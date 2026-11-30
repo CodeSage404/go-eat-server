@@ -441,7 +441,7 @@ class EmailService {
       country?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
+    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
     const claimUrl = data.claimUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}&code=${encodeURIComponent(data.claimCode || '')}`;
     const optOutUrl = data.optOutUrl || `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(email)}`;
 
@@ -450,7 +450,7 @@ class EmailService {
       claimCode: data.claimCode || '',
       claimUrl,
       optOutUrl,
-      loginUrl: data.loginUrl || `${webBaseUrl}/partners/login`,
+      loginUrl: data.loginUrl || `${webBaseUrl}/partners/claim-profile`,
     });
     try {
       await this.sendEmail(email, 'Claim Your Provisional Business Profile on GoEatOne', htmlContent, 'partners');
@@ -507,11 +507,13 @@ class EmailService {
       optOutUrl?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
+    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+    const claimTargetUrl = data.loginUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}`;
     const htmlContent = renderTemplate('WELCOME_PARTNER', {
       ...data,
       isFoundingPartner: data.isFoundingPartner !== false,
-      loginUrl: data.loginUrl || `${webBaseUrl}/partners/login`,
+      claimUrl: claimTargetUrl,
+      loginUrl: claimTargetUrl,
       optOutUrl: data.optOutUrl || `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(email)}`,
     });
     try {
@@ -584,7 +586,7 @@ class EmailService {
         <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 12px; padding: 18px; margin: 20px 0;">
           <h3 style="margin-top: 0; font-size: 14px; color: #0F3D26; text-transform: uppercase; letter-spacing: 0.5px;">Instruction Summary</h3>
           <table style="width: 100%; font-size: 13px; border-collapse: collapse;">
-            <tr><td style="padding: 6px 0; color: #6B7280;">Service User Name:</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">GoEatOne Global UK</td></tr>
+            <tr><td style="padding: 6px 0; color: #6B7280;">Service User Name:</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">GoEatOne UK</td></tr>
             <tr><td style="padding: 6px 0; color: #6B7280;">Mandate Reference:</td><td style="padding: 6px 0; font-weight: 700; color: #0F3D26; text-align: right;">${data.mandateReference}</td></tr>
             <tr><td style="padding: 6px 0; color: #6B7280;">Account Sort Code:</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${data.sortCode}</td></tr>
             <tr><td style="padding: 6px 0; color: #6B7280;">Bank Account Number:</td><td style="padding: 6px 0; font-weight: 600; text-align: right;">${data.accountNumberMasked}</td></tr>
@@ -607,7 +609,7 @@ class EmailService {
           </ul>
         </div>
         
-        <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px;">© 2026 GoEatOne Global · 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom</p>
+        <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px;">© 2026 GoEatOne · 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom</p>
       </div>
     `;
 
@@ -657,7 +659,7 @@ class EmailService {
 
         <p style="font-size: 14px; line-height: 1.5;">Your merchant dashboard features are now completely unlocked and active.</p>
 
-        <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px;">© 2026 GoEatOne Global · 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom</p>
+        <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px;">© 2026 GoEatOne · 71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom</p>
       </div>
     `;
 

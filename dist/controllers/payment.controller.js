@@ -42,6 +42,7 @@ const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
 const order_model_1 = __importStar(require("../models/order.model"));
 const restaurant_model_1 = __importDefault(require("../models/restaurant.model"));
+const user_model_1 = require("../models/user.model");
 const setting_model_1 = __importDefault(require("../models/setting.model"));
 const paystack_module_1 = __importDefault(require("../services/payments/paystack.module"));
 const stripe_module_1 = __importDefault(require("../services/payments/stripe.module"));
@@ -265,15 +266,29 @@ class PaymentController {
             if (!order) {
                 throw new appError_1.default('Payment/Order not found', 404);
             }
+            // 🛡️ IDOR Protection: Restrict vendors to only their assigned restaurant orders
+            const currentUser = req.user;
+            if (currentUser && currentUser.role === user_model_1.UserRole.VENDOR) {
+                const vendorRestaurantId = currentUser.restaurantId?.toString();
+                const orderRestaurantId = order.restaurant?.toString();
+                if (!vendorRestaurantId || !orderRestaurantId || vendorRestaurantId !== orderRestaurantId) {
+                    throw new appError_1.default('Forbidden: You are not authorized to update payments for orders from other outlets', 403);
+                }
+            }
             if (status) {
+                const validStatuses = ['pending', 'completed', 'failed', 'refunded'];
+                if (!validStatuses.includes(status)) {
+                    throw new appError_1.default(`Invalid payment status. Allowed values: ${validStatuses.join(', ')}`, 400);
+                }
                 order.paymentStatus = status;
             }
             if (reference) {
+                const sanitizedRef = String(reference).trim().slice(0, 100);
                 if (!order.paymentResult) {
-                    order.paymentResult = { id: reference, status: order.paymentStatus, update_time: new Date().toISOString(), email_address: '' };
+                    order.paymentResult = { id: sanitizedRef, status: order.paymentStatus, update_time: new Date().toISOString(), email_address: '' };
                 }
                 else {
-                    order.paymentResult.id = reference;
+                    order.paymentResult.id = sanitizedRef;
                 }
             }
             await order.save();

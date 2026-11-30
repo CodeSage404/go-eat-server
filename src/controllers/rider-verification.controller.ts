@@ -8,6 +8,7 @@ import { NotificationType } from '../models/userNotification.model';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
 import logger from '../utils/logger';
+import { escapeRegex } from '../utils/security.util';
 
 class RiderVerificationController {
   /**
@@ -414,12 +415,12 @@ class RiderVerificationController {
 
       query.$or = [
         { countryCode: mappedCode },
-        { country: new RegExp(`^${effectiveCountry}$`, 'i') },
+        { country: new RegExp(`^${escapeRegex(effectiveCountry)}$`, 'i') },
       ];
     }
 
-    if (search) {
-      const searchRegex = new RegExp(search.trim(), 'i');
+    if (search && typeof search === 'string') {
+      const searchRegex = new RegExp(escapeRegex(search.trim().slice(0, 100)), 'i');
       query.$or = [
         { fullName: searchRegex },
         { emailAddress: searchRegex },

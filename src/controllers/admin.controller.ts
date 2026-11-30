@@ -27,6 +27,7 @@ import { sendSMS } from '../utils/sms.util';
 import logger from '../utils/logger';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
+import { escapeRegex } from '../utils/security.util';
 
 class AdminController {
   /**
@@ -58,7 +59,7 @@ class AdminController {
     if (clean === 'Italy' || upper === 'IT') return { isItaly: true };
     if (clean === 'UK' || upper === 'GB' || clean.toLowerCase() === 'united kingdom') return { isUk: true };
 
-    return { country: new RegExp(`^${clean}$`, 'i') };
+    return { country: new RegExp(`^${escapeRegex(clean)}$`, 'i') };
   }
 
   /**
@@ -335,9 +336,35 @@ class AdminController {
         throw new AppError('Incorrect email or password', 401);
       }
 
+      // Check account lockout
+      if (user.lockUntil && user.lockUntil > new Date()) {
+        const remainingMinutes = Math.ceil((user.lockUntil.getTime() - Date.now()) / (60 * 1000));
+        throw new AppError(
+          `Account is temporarily locked due to multiple failed login attempts. Please try again in ${remainingMinutes} minute(s).`,
+          429
+        );
+      }
+
       const isPasswordMatch = await user.comparePassword(password);
       if (!isPasswordMatch) {
+        user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+        if (user.failedLoginAttempts >= 5) {
+          user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+          user.failedLoginAttempts = 0;
+          await user.save({ validateBeforeSave: false });
+          throw new AppError(
+            'Account has been temporarily locked due to multiple failed login attempts. Please try again in 15 minutes.',
+            429
+          );
+        }
+        await user.save({ validateBeforeSave: false });
         throw new AppError('Incorrect email or password', 401);
+      }
+
+      if (user.failedLoginAttempts || user.lockUntil) {
+        user.failedLoginAttempts = 0;
+        user.lockUntil = null;
+        await user.save({ validateBeforeSave: false });
       }
 
       if (user.status !== UserStatus.ACTIVE) {
@@ -634,7 +661,7 @@ class AdminController {
             phoneNumber: phone,
             email: email.toLowerCase(),
             isFoundingPartner: true,
-            loginUrl: process.env.VENDOR_DASHBOARD_URL || 'https://go-eat-webapp.vercel.app/partners/login',
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
           }
         );
       } catch (mailErr) {
@@ -670,6 +697,105 @@ class AdminController {
     res.status(200).json({
       status: 'success',
       data: { restaurant }
+    });
+  });
+
+  /**
+   * Update profile details of a single restaurant / partner by ID (Admin)
+   */
+  public updateRestaurantDetails = catchAsync(async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const restaurant = await Restaurant.findById(id);
+
+    if (!restaurant) {
+      throw new AppError('Restaurant not found', 404);
+    }
+
+    const {
+      name,
+      description,
+      cuisine,
+      businessPhone,
+      phone,
+      phoneNumber,
+      phoneContact,
+      businessEmail,
+      deliveryFee,
+      minOrderAmount,
+      estimatedDeliveryTime,
+      outletType,
+      address,
+      ownerName,
+      ownerEmail,
+      ownerPhoneNumber,
+    } = req.body;
+
+    if (name !== undefined && String(name).trim()) {
+      restaurant.name = String(name).trim();
+    }
+    if (description !== undefined) {
+      restaurant.description = String(description).trim();
+    }
+    if (cuisine !== undefined) {
+      restaurant.cuisine = Array.isArray(cuisine)
+        ? cuisine.map((c: any) => String(c).trim()).filter(Boolean)
+        : String(cuisine)
+            .split(',')
+            .map((c) => c.trim())
+            .filter(Boolean);
+    }
+    if (businessPhone !== undefined) restaurant.businessPhone = String(businessPhone).trim();
+    if (phone !== undefined) restaurant.phone = String(phone).trim();
+    if (phoneNumber !== undefined) restaurant.phoneNumber = String(phoneNumber).trim();
+    if (phoneContact !== undefined) restaurant.phoneContact = String(phoneContact).trim();
+    if (businessEmail !== undefined) restaurant.businessEmail = String(businessEmail).trim();
+    if (deliveryFee !== undefined && !Number.isNaN(Number(deliveryFee))) {
+      restaurant.deliveryFee = Math.max(0, Number(deliveryFee));
+    }
+    if (minOrderAmount !== undefined && !Number.isNaN(Number(minOrderAmount))) {
+      restaurant.minOrderAmount = Math.max(0, Number(minOrderAmount));
+    }
+    if (estimatedDeliveryTime !== undefined && !Number.isNaN(Number(estimatedDeliveryTime))) {
+      restaurant.estimatedDeliveryTime = Math.max(1, Number(estimatedDeliveryTime));
+    }
+    if (outletType !== undefined && String(outletType).trim()) {
+      restaurant.outletType = String(outletType).trim() as any;
+    }
+    if (address && typeof address === 'object') {
+      restaurant.address = {
+        ...restaurant.address,
+        ...(address.street !== undefined ? { street: String(address.street).trim() } : {}),
+        ...(address.city !== undefined ? { city: String(address.city).trim() } : {}),
+        ...(address.state !== undefined ? { state: String(address.state).trim() } : {}),
+        ...(address.zipCode !== undefined ? { zipCode: String(address.zipCode).trim() } : {}),
+      };
+    }
+
+    await restaurant.save();
+
+    // Update linked owner user details if provided
+    if (restaurant.owner && (ownerName !== undefined || ownerEmail !== undefined || ownerPhoneNumber !== undefined)) {
+      const ownerUser = await User.findById(restaurant.owner);
+      if (ownerUser) {
+        if (ownerName !== undefined && String(ownerName).trim()) {
+          ownerUser.name = String(ownerName).trim();
+        }
+        if (ownerEmail !== undefined && String(ownerEmail).trim()) {
+          ownerUser.email = String(ownerEmail).trim().toLowerCase();
+        }
+        if (ownerPhoneNumber !== undefined) {
+          ownerUser.phoneNumber = String(ownerPhoneNumber).trim();
+        }
+        await ownerUser.save({ validateBeforeSave: false });
+      }
+    }
+
+    const updated = await Restaurant.findById(id).populate('owner', 'name email phoneNumber');
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Partner details updated successfully',
+      data: { restaurant: updated },
     });
   });
 
@@ -1029,7 +1155,7 @@ class AdminController {
     let categoryId = category;
     if (!mongoose.Types.ObjectId.isValid(category)) {
       let existingCategory = await Category.findOne({
-        name: { $regex: new RegExp(`^${category.trim()}$`, 'i') },
+        name: { $regex: new RegExp(`^${escapeRegex(category.trim())}$`, 'i') },
         restaurant: restaurantId
       });
       if (!existingCategory) {

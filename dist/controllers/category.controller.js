@@ -44,6 +44,7 @@ const foodItem_model_1 = __importDefault(require("../models/foodItem.model"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const user_model_1 = require("../models/user.model");
 const locationResolver_1 = require("../utils/locationResolver");
+const security_util_1 = require("../utils/security.util");
 class CategoryController {
     constructor() {
         /**
@@ -95,10 +96,10 @@ class CategoryController {
                     { isGlobal: true, country: null },
                 ];
                 if (country) {
-                    orConditions.push({ country: { $regex: new RegExp(`^${country}$`, 'i') } });
+                    orConditions.push({ country: { $regex: new RegExp(`^${(0, security_util_1.escapeRegex)(country)}$`, 'i') } });
                 }
                 if (countryCode) {
-                    orConditions.push({ countryCode: { $regex: new RegExp(`^${countryCode}$`, 'i') } });
+                    orConditions.push({ countryCode: { $regex: new RegExp(`^${(0, security_util_1.escapeRegex)(countryCode)}$`, 'i') } });
                 }
                 if (activeRestIds.length > 0) {
                     orConditions.push({ restaurant: { $in: activeRestIds } });
@@ -242,7 +243,7 @@ class CategoryController {
             }
             const cuisineRestaurants = await restaurant_model_1.default.find({
                 ...activeRestFilter,
-                cuisine: { $regex: new RegExp(categoryName, 'i') },
+                cuisine: { $regex: new RegExp((0, security_util_1.escapeRegex)(categoryName), 'i') },
             });
             for (const rest of cuisineRestaurants) {
                 const restId = rest._id.toString();

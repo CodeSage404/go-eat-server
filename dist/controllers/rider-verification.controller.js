@@ -44,6 +44,7 @@ const userNotification_model_1 = require("../models/userNotification.model");
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
 const logger_1 = __importDefault(require("../utils/logger"));
+const security_util_1 = require("../utils/security.util");
 class RiderVerificationController {
     constructor() {
         /**
@@ -390,11 +391,11 @@ class RiderVerificationController {
                             : codeUpper;
                 query.$or = [
                     { countryCode: mappedCode },
-                    { country: new RegExp(`^${effectiveCountry}$`, 'i') },
+                    { country: new RegExp(`^${(0, security_util_1.escapeRegex)(effectiveCountry)}$`, 'i') },
                 ];
             }
-            if (search) {
-                const searchRegex = new RegExp(search.trim(), 'i');
+            if (search && typeof search === 'string') {
+                const searchRegex = new RegExp((0, security_util_1.escapeRegex)(search.trim().slice(0, 100)), 'i');
                 query.$or = [
                     { fullName: searchRegex },
                     { emailAddress: searchRegex },

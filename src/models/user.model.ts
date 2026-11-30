@@ -133,6 +133,8 @@ export interface IUser extends Document {
   withdrawalPin?: string;
   withdrawalPinFailedAttempts?: number;
   withdrawalPinLockedUntil?: Date | null;
+  failedLoginAttempts?: number;
+  lockUntil?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   comparePassword(password: string): Promise<boolean>;
@@ -414,6 +416,14 @@ const userSchema = new Schema<IUser>(
       default: 0,
     },
     withdrawalPinLockedUntil: {
+      type: Date,
+      default: null,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lockUntil: {
       type: Date,
       default: null,
     },

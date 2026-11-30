@@ -3,6 +3,7 @@ import Job, { IJob } from '../models/job.model';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
 import { AuthRequest } from '../middleware/auth.middleware';
+import { escapeRegex } from '../utils/security.util';
 
 function generateSlug(title: string): string {
   const base = title
@@ -23,7 +24,7 @@ class JobController {
     const query: any = { status: 'active' };
 
     if (department && typeof department === 'string' && department !== 'all') {
-      query.department = new RegExp(`^${department.trim()}$`, 'i');
+      query.department = new RegExp(`^${escapeRegex(department.trim())}$`, 'i');
     }
 
     if (type && typeof type === 'string' && type !== 'all') {
@@ -42,7 +43,7 @@ class JobController {
     }
 
     if (search && typeof search === 'string' && search.trim().length > 0) {
-      const searchRegex = new RegExp(search.trim(), 'i');
+      const searchRegex = new RegExp(escapeRegex(search.trim().slice(0, 100)), 'i');
       query.$or = [
         { title: searchRegex },
         { department: searchRegex },
@@ -107,10 +108,10 @@ class JobController {
       query.status = status;
     }
     if (department && department !== 'all') {
-      query.department = new RegExp(`^${department}$`, 'i');
+      query.department = new RegExp(`^${escapeRegex(String(department).trim())}$`, 'i');
     }
     if (search && typeof search === 'string') {
-      const regex = new RegExp(search.trim(), 'i');
+      const regex = new RegExp(escapeRegex(search.trim().slice(0, 100)), 'i');
       query.$or = [{ title: regex }, { department: regex }, { location: regex }];
     }
 

@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const job_model_1 = __importDefault(require("../models/job.model"));
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
+const security_util_1 = require("../utils/security.util");
 function generateSlug(title) {
     const base = title
         .toLowerCase()
@@ -23,7 +24,7 @@ class JobController {
             const { department, type, workplaceType, countryCode, search } = req.query;
             const query = { status: 'active' };
             if (department && typeof department === 'string' && department !== 'all') {
-                query.department = new RegExp(`^${department.trim()}$`, 'i');
+                query.department = new RegExp(`^${(0, security_util_1.escapeRegex)(department.trim())}$`, 'i');
             }
             if (type && typeof type === 'string' && type !== 'all') {
                 query.type = type.trim();
@@ -38,7 +39,7 @@ class JobController {
                 ];
             }
             if (search && typeof search === 'string' && search.trim().length > 0) {
-                const searchRegex = new RegExp(search.trim(), 'i');
+                const searchRegex = new RegExp((0, security_util_1.escapeRegex)(search.trim().slice(0, 100)), 'i');
                 query.$or = [
                     { title: searchRegex },
                     { department: searchRegex },
@@ -94,10 +95,10 @@ class JobController {
                 query.status = status;
             }
             if (department && department !== 'all') {
-                query.department = new RegExp(`^${department}$`, 'i');
+                query.department = new RegExp(`^${(0, security_util_1.escapeRegex)(String(department).trim())}$`, 'i');
             }
             if (search && typeof search === 'string') {
-                const regex = new RegExp(search.trim(), 'i');
+                const regex = new RegExp((0, security_util_1.escapeRegex)(search.trim().slice(0, 100)), 'i');
                 query.$or = [{ title: regex }, { department: regex }, { location: regex }];
             }
             const jobs = await job_model_1.default.find(query).sort({ createdAt: -1 }).lean();

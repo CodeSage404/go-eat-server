@@ -40,6 +40,7 @@ const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const foodItem_model_1 = __importDefault(require("../models/foodItem.model"));
 const catchAsync_1 = require("../utils/catchAsync");
 const locationResolver_1 = require("../utils/locationResolver");
+const security_util_1 = require("../utils/security.util");
 class SearchController {
     constructor() {
         /**
@@ -48,7 +49,8 @@ class SearchController {
         this.globalSearch = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const { q, cuisine } = req.query;
             const { country, countryCode, lat, lng } = (0, locationResolver_1.resolveRequestLocation)(req);
-            const query = q;
+            const query = typeof q === 'string' ? (0, security_util_1.escapeRegex)(q.trim().slice(0, 100)) : '';
+            const safeCuisine = typeof cuisine === 'string' ? (0, security_util_1.escapeRegex)(cuisine.trim().slice(0, 50)) : '';
             const countryFilter = (0, locationResolver_1.buildCountryFilter)(country, countryCode);
             // 1. Search for Restaurants matching name or cuisine
             const restaurantQuery = { status: restaurant_model_1.RestaurantStatus.ACTIVE, ...countryFilter };
@@ -58,8 +60,8 @@ class SearchController {
                     { cuisine: { $regex: query, $options: 'i' } }
                 ];
             }
-            if (cuisine) {
-                restaurantQuery.cuisine = { $regex: cuisine, $options: 'i' };
+            if (safeCuisine) {
+                restaurantQuery.cuisine = { $regex: safeCuisine, $options: 'i' };
             }
             // Handle Geospatial search if coordinates provided
             if (lat !== undefined && lng !== undefined) {

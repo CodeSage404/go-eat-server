@@ -46,6 +46,7 @@ const category_model_1 = __importDefault(require("../models/category.model"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const locationResolver_1 = require("../utils/locationResolver");
 const upload_1 = require("../utils/upload");
+const security_util_1 = require("../utils/security.util");
 const categorySchema = zod_1.z.object({
     name: zod_1.z.string().min(1, 'Category name is required'),
     description: zod_1.z.string().optional(),
@@ -232,7 +233,7 @@ class MenuController {
                 }
             }
             if (search) {
-                query.name = { $regex: new RegExp(String(search), 'i') };
+                query.name = { $regex: new RegExp((0, security_util_1.escapeRegex)(String(search).trim().slice(0, 100)), 'i') };
             }
             const foodItems = await foodItem_model_1.default.find(query)
                 .populate('restaurant', 'name description images rating estimatedDeliveryTime deliveryFee address country countryCode')

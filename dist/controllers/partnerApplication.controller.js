@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.optOutPartner = exports.claimPartnerProfile = exports.verifyClaimCode = exports.adminApproveApplication = exports.adminGrantAccess = exports.updatePartnerApplicationStatus = exports.getPartnerApplicationById = exports.getAllPartnerApplications = exports.applyForPartnership = void 0;
+exports.optOutPartner = exports.claimPartnerProfile = exports.verifyClaimCode = exports.adminApproveApplication = exports.adminGrantAccess = exports.deletePartnerApplication = exports.updatePartnerApplicationStatus = exports.getPartnerApplicationById = exports.getAllPartnerApplications = exports.applyForPartnership = void 0;
 const crypto_1 = __importDefault(require("crypto"));
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
@@ -46,6 +46,7 @@ const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const email_service_1 = __importDefault(require("../services/email.service"));
 const auth_service_1 = __importDefault(require("../services/auth.service"));
 const logger_1 = __importDefault(require("../utils/logger"));
+const security_util_1 = require("../utils/security.util");
 /**
  * Public controller: submit a new partner application
  * Supports both Quick Registration (instant vendor account & app access with pending verification)
@@ -272,7 +273,7 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
     });
     // 1. Dispatch "Claim Your Provisional Business Profile" email to the applicant (NO passwords emailed per UK compliance)
     try {
-        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
+        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
         const claimUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}&code=${encodeURIComponent(claimCode)}`;
         const optOutUrl = `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(optOutToken)}`;
         await email_service_1.default.sendPartnerApplicationReceived(normalizedEmail, {
@@ -285,7 +286,7 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
             claimCode,
             claimUrl,
             optOutUrl,
-            loginUrl: `${webBaseUrl}/partners/login`,
+            loginUrl: claimUrl,
             country: resolvedCountry,
         });
         logger_1.default.info(`📧 Partner provisional claim invitation with single-use code dispatched to ${normalizedEmail}`);
@@ -349,7 +350,7 @@ exports.getAllPartnerApplications = (0, catchAsync_1.catchAsync)(async (req, res
         filter.status = status;
     }
     if (search) {
-        const s = String(search).trim();
+        const s = (0, security_util_1.escapeRegex)(String(search).trim());
         filter.$or = [
             { businessName: { $regex: s, $options: 'i' } },
             { ownerName: { $regex: s, $options: 'i' } },
@@ -424,16 +425,39 @@ exports.updatePartnerApplicationStatus = (0, catchAsync_1.catchAsync)(async (req
     if (!application) {
         throw new appError_1.default('Partner application not found', 404);
     }
-    // If status is updated to approved in the admin dashboard, activate restaurant and dispatch Founding Partner Onboarding Email
+    // Synchronize status with the linked restaurant outlet if present
+    if (application.onboardedRestaurant) {
+        try {
+            const restUpdate = {};
+            if (status === 'approved') {
+                restUpdate.status = restaurant_model_1.RestaurantStatus.ACTIVE;
+                restUpdate.complianceStatus = 'approved';
+                restUpdate.isVerified = true;
+            }
+            else if (status === 'rejected') {
+                restUpdate.status = restaurant_model_1.RestaurantStatus.INACTIVE;
+                restUpdate.complianceStatus = 'rejected';
+                restUpdate.isVerified = false;
+            }
+            else if (status === 'under_review') {
+                restUpdate.complianceStatus = 'under_review';
+            }
+            else if (status === 'pending') {
+                restUpdate.complianceStatus = 'pending';
+            }
+            await restaurant_model_1.default.findByIdAndUpdate(application.onboardedRestaurant, restUpdate);
+        }
+        catch (restSyncErr) {
+            logger_1.default.warn(`Could not sync restaurant status: ${restSyncErr.message}`);
+        }
+    }
+    // If status is updated to approved in the admin dashboard, dispatch Founding Partner Onboarding Email
     if (status === 'approved') {
         try {
-            if (application.onboardedRestaurant) {
-                await restaurant_model_1.default.findByIdAndUpdate(application.onboardedRestaurant, {
-                    status: restaurant_model_1.RestaurantStatus.ACTIVE,
-                    complianceStatus: 'approved',
-                });
-            }
-            await email_service_1.default.sendFoundingPartnerOnboarded(application.email.toLowerCase().trim(), {
+            const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+            const approvedEmail = application.email.toLowerCase().trim();
+            const claimProfileUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(approvedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`;
+            await email_service_1.default.sendFoundingPartnerOnboarded(approvedEmail, {
                 partnerName: application.ownerName,
                 ownerName: application.ownerName,
                 businessName: application.businessName,
@@ -444,15 +468,28 @@ exports.updatePartnerApplicationStatus = (0, catchAsync_1.catchAsync)(async (req
                 address: application.businessAddress || '',
                 phone: application.phoneNumber,
                 phoneNumber: application.phoneNumber,
-                email: application.email.toLowerCase().trim(),
+                email: approvedEmail,
                 country: application.country || 'Nigeria',
                 isFoundingPartner: true,
-                loginUrl: process.env.VENDOR_DASHBOARD_URL || 'https://go-eat-webapp.vercel.app/partners/login',
+                loginUrl: claimProfileUrl,
             });
             logger_1.default.info(`📧 Founding partner onboarding email dispatched upon status approval for ${application.email}`);
         }
         catch (appMailErr) {
             logger_1.default.warn(`Failed to dispatch founding partner email on status update to approved: ${appMailErr.message}`);
+        }
+    }
+    else if (status === 'rejected') {
+        try {
+            await email_service_1.default.sendPartnerApplicationDeclined(application.email.toLowerCase().trim(), {
+                businessName: application.businessName,
+                ownerName: application.ownerName,
+                adminNotes: application.adminNotes,
+            });
+            logger_1.default.info(`📧 Partner application declined email dispatched for ${application.email}`);
+        }
+        catch (declErr) {
+            logger_1.default.warn(`Failed to dispatch partner application declined email: ${declErr.message}`);
         }
     }
     res.status(200).json({
@@ -461,6 +498,20 @@ exports.updatePartnerApplicationStatus = (0, catchAsync_1.catchAsync)(async (req
         data: {
             application,
         },
+    });
+});
+/**
+ * Admin: Delete a partner application
+ */
+exports.deletePartnerApplication = (0, catchAsync_1.catchAsync)(async (req, res) => {
+    const { id } = req.params;
+    const application = await partnerApplication_model_1.default.findByIdAndDelete(id);
+    if (!application) {
+        throw new appError_1.default('Partner application not found', 404);
+    }
+    res.status(200).json({
+        status: 'success',
+        message: 'Partner application deleted successfully',
     });
 });
 /**
@@ -537,7 +588,7 @@ exports.adminGrantAccess = (0, catchAsync_1.catchAsync)(async (req, res) => {
         await email_service_1.default.sendTemplateEmail(normalizedEmail, 'WELCOME_PARTNER', 'GoEat Vendor Portal — Access Granted!', {
             partnerName: application.ownerName,
             restaurantName: application.businessName,
-            loginUrl: process.env.VENDOR_DASHBOARD_URL || 'https://go-eat-webapp.vercel.app/partners/login',
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}`,
             email: normalizedEmail,
             password: generatedPassword,
         }, 'partners');
@@ -658,7 +709,7 @@ exports.adminApproveApplication = (0, catchAsync_1.catchAsync)(async (req, res) 
             email: normalizedEmail,
             country: application.country || 'Nigeria',
             isFoundingPartner: true,
-            loginUrl: process.env.VENDOR_DASHBOARD_URL || 'https://go-eat-webapp.vercel.app/partners/login',
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`,
         });
         logger_1.default.info(`📧 Founding partner onboarding email dispatched upon approval to ${normalizedEmail}`);
     }

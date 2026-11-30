@@ -17,15 +17,50 @@ const uploadDir = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.join(__dirname, '../../uploads');
 
-const fileFilter = (req: any, file: any, cb: any) => {
-  const allowedExt = /\.(jpe?g|png|webp|gif|pdf|heic|heif)$/i;
-  const isImageOrPdfMime = file.mimetype && (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf');
-  const hasValidExt = allowedExt.test(file.originalname) || !file.originalname.includes('.');
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/pjpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+  'application/pdf',
+]);
 
-  if (isImageOrPdfMime || hasValidExt) {
-    return cb(null, true);
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.pdf',
+  '.heic',
+  '.heif',
+]);
+
+const fileFilter = (req: any, file: any, cb: any) => {
+  if (!file || !file.originalname) {
+    return cb(new AppError('No file uploaded or invalid file payload', 400));
   }
-  cb(new Error('Only images (jpg, jpeg, png, webp, gif) and PDFs are allowed!'));
+
+  const ext = path.extname(file.originalname).toLowerCase();
+  const mime = (file.mimetype || '').toLowerCase();
+
+  const isAllowedExt = ALLOWED_EXTENSIONS.has(ext);
+  const isAllowedMime = ALLOWED_MIME_TYPES.has(mime);
+
+  // Enforce both strict extension AND verified MIME type
+  if (!isAllowedExt || !isAllowedMime) {
+    return cb(
+      new AppError(
+        'Invalid file type. Only secure images (JPG, PNG, WEBP, GIF, HEIC) and PDF documents are permitted.',
+        400
+      )
+    );
+  }
+
+  cb(null, true);
 };
 
 const memUpload = multer({

@@ -357,7 +357,7 @@ const restaurantSchema = new mongoose_1.Schema({
     },
     complianceStatus: {
         type: String,
-        enum: ['pending', 'approved', 'rejected', 'expired'],
+        enum: ['pending', 'under_review', 'approved', 'rejected', 'expired'],
         default: 'pending',
     },
     isDocumentExpired: {

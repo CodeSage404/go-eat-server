@@ -7,6 +7,7 @@ import FoodItem from '../models/foodItem.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import { UserRole } from '../models/user.model';
 import { resolveRequestLocation, buildCountryFilter } from '../utils/locationResolver';
+import { escapeRegex } from '../utils/security.util';
 
 class CategoryController {
   /**
@@ -61,10 +62,10 @@ class CategoryController {
         { isGlobal: true, country: null },
       ];
       if (country) {
-        orConditions.push({ country: { $regex: new RegExp(`^${country}$`, 'i') } });
+        orConditions.push({ country: { $regex: new RegExp(`^${escapeRegex(country)}$`, 'i') } });
       }
       if (countryCode) {
-        orConditions.push({ countryCode: { $regex: new RegExp(`^${countryCode}$`, 'i') } });
+        orConditions.push({ countryCode: { $regex: new RegExp(`^${escapeRegex(countryCode)}$`, 'i') } });
       }
       if (activeRestIds.length > 0) {
         orConditions.push({ restaurant: { $in: activeRestIds } });
@@ -245,7 +246,7 @@ class CategoryController {
 
     const cuisineRestaurants = await Restaurant.find({
       ...activeRestFilter,
-      cuisine: { $regex: new RegExp(categoryName, 'i') },
+      cuisine: { $regex: new RegExp(escapeRegex(categoryName), 'i') },
     });
 
     for (const rest of cuisineRestaurants) {

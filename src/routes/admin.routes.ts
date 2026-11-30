@@ -554,6 +554,81 @@ router.get('/restaurants/:id', checkPermission('restaurants.crud'), adminControl
 
 /**
  * @openapi
+ * /api/v1/admin/restaurants/{id}:
+ *   patch:
+ *     tags:
+ *       - Admin Dashboard
+ *     summary: Update partner / restaurant details by ID (Admin)
+ *     description: Allows administrators to update outlet profile fields (name, description, cuisines, phones, address, delivery fee, min order, prep time) and linked owner contact details.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The unique MongoDB ID of the restaurant
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               description:
+ *                 type: string
+ *               cuisine:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               businessPhone:
+ *                 type: string
+ *               businessEmail:
+ *                 type: string
+ *               deliveryFee:
+ *                 type: number
+ *               minOrderAmount:
+ *                 type: number
+ *               estimatedDeliveryTime:
+ *                 type: number
+ *               outletType:
+ *                 type: string
+ *               address:
+ *                 type: object
+ *                 properties:
+ *                   street:
+ *                     type: string
+ *                   city:
+ *                     type: string
+ *                   state:
+ *                     type: string
+ *                   zipCode:
+ *                     type: string
+ *               ownerName:
+ *                 type: string
+ *               ownerEmail:
+ *                 type: string
+ *               ownerPhoneNumber:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Partner details updated successfully
+ *       400:
+ *         description: Invalid request payload
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Restaurant not found
+ */
+router.patch('/restaurants/:id', checkPermission('restaurants.crud'), adminController.updateRestaurantDetails);
+
+/**
+ * @openapi
  * /api/v1/admin/restaurants/{id}/orders:
  *   get:
  *     tags:

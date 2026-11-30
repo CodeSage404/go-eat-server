@@ -10,6 +10,7 @@ const cors_1 = __importDefault(require("cors"));
 const helmet_1 = __importDefault(require("helmet"));
 const morgan_1 = __importDefault(require("morgan"));
 const sanitize_middleware_1 = __importDefault(require("./middleware/sanitize.middleware"));
+const rateLimiter_1 = require("./middleware/rateLimiter");
 const http_1 = __importDefault(require("http"));
 const socket_io_1 = require("socket.io");
 const dotenv_1 = __importDefault(require("dotenv"));
@@ -64,28 +65,40 @@ class App {
     constructor() {
         this.app = (0, express_1.default)();
         this.server = http_1.default.createServer(this.app);
+        const defaultAllowedOrigins = [
+            'https://goeatone.com',
+            'https://www.goeatone.com',
+            'https://api.goeatone.com',
+            'https://go-eat-webapp.vercel.app',
+            'https://go-eat-admin.vercel.app',
+            'https://goeat.ng',
+            'https://admin.goeat.ng',
+            'https://vendor.goeat.ng',
+            'http://localhost:3000',
+            'http://localhost:8081',
+            'http://localhost:19006',
+            'http://localhost:5173',
+        ];
         const allowedOrigins = process.env.ALLOWED_ORIGINS
             ? process.env.ALLOWED_ORIGINS.split(',').map((s) => s.trim())
-            : [
-                'http://localhost:3000',
-                'http://localhost:8081',
-                'http://localhost:19006',
-                'http://localhost:5173',
-                'https://goeat.ng',
-                'https://admin.goeat.ng',
-                'https://vendor.goeat.ng',
-            ];
+            : defaultAllowedOrigins;
         const isOriginAllowed = (origin) => {
-            // Allow all origins during development and testing phase.
-            // In strict production mode, toggle ENFORCE_CORS=true in .env to enforce domain whitelisting.
-            if (process.env.ENFORCE_CORS !== 'true') {
-                return true;
-            }
             // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
             if (!origin)
                 return true;
             if (allowedOrigins.includes(origin)) {
                 return true;
+            }
+            // Allow production goeatone.com domains & vercel.app previews
+            if (/^https:\/\/([a-zA-Z0-9-]+\.)*goeatone\.com$/.test(origin) ||
+                /^https:\/\/go-eat-[a-zA-Z0-9-]+\.vercel\.app$/.test(origin)) {
+                return true;
+            }
+            // Allow localhost in non-production environments
+            if (process.env.NODE_ENV !== 'production') {
+                if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+                    return true;
+                }
             }
             return false;
         };
@@ -126,8 +139,7 @@ class App {
         this.app.use(sanitize_middleware_1.default);
         this.app.use((0, cors_1.default)({
             origin: (origin, callback) => {
-                // If CORS enforcement is not strictly enabled, allow any calling origin
-                if (process.env.ENFORCE_CORS !== 'true' || !origin || isOriginAllowed(origin)) {
+                if (!origin || isOriginAllowed(origin)) {
                     return callback(null, origin || true);
                 }
                 return callback(new Error('Blocked by CORS policy'));
@@ -193,6 +205,8 @@ class App {
                 }
             });
         });
+        // 🛡️ Global Rate Limiting on API endpoints
+        this.app.use('/api/v1', rateLimiter_1.apiLimiter);
         this.app.use('/api/v1/auth', auth_routes_1.default);
         this.app.use('/api/v1/restaurants', restaurant_routes_1.default);
         this.app.use('/api/v1/restaurants/:restaurantId/menu', menu_routes_1.default);

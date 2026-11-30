@@ -108,39 +108,6 @@ class AuthService {
 
     const cleanIdentifier = identifier.toLowerCase().trim();
 
-    // 🛡️ Fail-safe handler for Google Play Reviewer test account
-    if (cleanIdentifier === 'echinecherem729@gmail.com') {
-      let reviewerUser = await User.findOne({ email: cleanIdentifier }).select('+password');
-      if (!reviewerUser) {
-        logger.info(`🛡️ Auto-provisioning Google Play Reviewer account: ${cleanIdentifier}`);
-        reviewerUser = await User.create({
-          name: 'App Reviewer',
-          email: cleanIdentifier,
-          password: password,
-          role: UserRole.CUSTOMER,
-          status: UserStatus.ACTIVE,
-          isVerified: true,
-          phoneNumber: '+2348000000999',
-          notificationsEnabled: true,
-          country: 'Nigeria',
-          isNigeria: true,
-        });
-      } else {
-        const matches = await reviewerUser.comparePassword(password);
-        if (!matches || !reviewerUser.isVerified || reviewerUser.status !== UserStatus.ACTIVE) {
-          reviewerUser.password = password;
-          reviewerUser.isVerified = true;
-          reviewerUser.status = UserStatus.ACTIVE;
-          await reviewerUser.save();
-        }
-      }
-
-      const token = this.signToken(reviewerUser._id as unknown as string);
-      reviewerUser.password = undefined;
-      logger.info(`🛡️ Reviewer logged in successfully: ${cleanIdentifier}`);
-      return { user: reviewerUser, token };
-    }
-
     const user = await User.findOne({
       $or: [
         { email: cleanIdentifier },
@@ -148,8 +115,39 @@ class AuthService {
       ]
     }).select('+password');
 
-    if (!user || !(await user.comparePassword(password))) {
+    if (!user) {
       throw new AppError('Incorrect email/phone or password', 401);
+    }
+
+    // 🛡️ Account Lockout Check
+    if (user.lockUntil && user.lockUntil > new Date()) {
+      const remainingMinutes = Math.ceil((user.lockUntil.getTime() - Date.now()) / (60 * 1000));
+      throw new AppError(
+        `Account is temporarily locked due to multiple failed login attempts. Please try again in ${remainingMinutes} minute(s).`,
+        429
+      );
+    }
+
+    const isMatch = await user.comparePassword(password);
+    if (!isMatch) {
+      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // 15-minute freeze
+        user.failedLoginAttempts = 0;
+        await user.save({ validateBeforeSave: false });
+        throw new AppError(
+          'Account has been temporarily locked due to multiple failed login attempts. Please try again in 15 minutes.',
+          429
+        );
+      }
+      await user.save({ validateBeforeSave: false });
+      throw new AppError('Incorrect email/phone or password', 401);
+    }
+
+    // Reset failed attempts upon successful password verification
+    if (user.failedLoginAttempts || user.lockUntil) {
+      user.failedLoginAttempts = 0;
+      user.lockUntil = null;
     }
 
     // 🔒 Role Enforcement: Prevent cross-role account access (e.g. Vendor logging into Customer app)

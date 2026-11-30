@@ -5,6 +5,7 @@ import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
 import Order, { OrderStatus } from '../models/order.model';
 import Restaurant from '../models/restaurant.model';
+import { UserRole } from '../models/user.model';
 import Setting from '../models/setting.model';
 import paystackModule from '../services/payments/paystack.module';
 import stripeModule from '../services/payments/stripe.module';
@@ -274,14 +275,30 @@ class PaymentController {
       throw new AppError('Payment/Order not found', 404);
     }
 
+    // 🛡️ IDOR Protection: Restrict vendors to only their assigned restaurant orders
+    const currentUser = (req as any).user;
+    if (currentUser && currentUser.role === UserRole.VENDOR) {
+      const vendorRestaurantId = currentUser.restaurantId?.toString();
+      const orderRestaurantId = order.restaurant?.toString();
+
+      if (!vendorRestaurantId || !orderRestaurantId || vendorRestaurantId !== orderRestaurantId) {
+        throw new AppError('Forbidden: You are not authorized to update payments for orders from other outlets', 403);
+      }
+    }
+
     if (status) {
+      const validStatuses = ['pending', 'completed', 'failed', 'refunded'];
+      if (!validStatuses.includes(status)) {
+        throw new AppError(`Invalid payment status. Allowed values: ${validStatuses.join(', ')}`, 400);
+      }
       order.paymentStatus = status;
     }
     if (reference) {
+      const sanitizedRef = String(reference).trim().slice(0, 100);
       if (!order.paymentResult) {
-        order.paymentResult = { id: reference, status: order.paymentStatus, update_time: new Date().toISOString(), email_address: '' };
+        order.paymentResult = { id: sanitizedRef, status: order.paymentStatus, update_time: new Date().toISOString(), email_address: '' };
       } else {
-        order.paymentResult.id = reference;
+        order.paymentResult.id = sanitizedRef;
       }
     }
 

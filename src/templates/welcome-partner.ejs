@@ -1,13 +1,10 @@
 <%
   var bName = (typeof businessName !== 'undefined' && businessName) ? businessName : ((typeof restaurantName !== 'undefined' && restaurantName) ? restaurantName : ((typeof partnerName !== 'undefined' && partnerName) ? partnerName : 'Partner'));
-  var uEmail = (typeof email !== 'undefined' && email) ? email : (typeof username !== 'undefined' ? username : 'partner@business.com');
-  var bPhone = (typeof phone !== 'undefined' && phone) ? phone : ((typeof phoneNumber !== 'undefined' && phoneNumber) ? phoneNumber : '');
-  var bType = (typeof businessType !== 'undefined' && businessType) ? businessType : ((typeof outletType !== 'undefined' && outletType) ? outletType : 'Restaurant');
-  var bAddress = (typeof businessAddress !== 'undefined' && businessAddress) ? businessAddress : ((typeof address !== 'undefined' && address) ? (typeof address === 'object' ? (address.street || address.city || 'Registered Store Location') : address) : 'Registered Store Location');
   var isFounding = (typeof isFoundingPartner !== 'undefined') ? isFoundingPartner : true;
-  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : 'https://go-eat-webapp.vercel.app/images/goeatone_logo_dark.jpg';
-  var badgeUrl = (typeof badgeUrl !== 'undefined' && badgeUrl) ? badgeUrl : 'https://go-eat-webapp.vercel.app/images/founding_partner_badge.jpg';
-  var dashboardUrl = (typeof loginUrl !== 'undefined' && loginUrl) ? loginUrl : 'https://go-eat-webapp.vercel.app/partners/login';
+  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : 'https://goeatone.com/images/goeatone_logo_dark.jpg';
+  var badgeUrl = (typeof badgeUrl !== 'undefined' && badgeUrl) ? badgeUrl : 'https://goeatone.com/images/founding_partner_badge.jpg';
+  var claimUrl = (typeof claimUrl !== 'undefined' && claimUrl) ? claimUrl : ((typeof loginUrl !== 'undefined' && loginUrl) ? loginUrl : 'https://goeatone.com/partners/claim-profile');
+  var optOutLink = (typeof optOutUrl !== 'undefined' && optOutUrl) ? optOutUrl : 'https://goeatone.com/partners/opt-out';
 %>
 <!DOCTYPE html>
 <html lang="en">
@@ -20,20 +17,18 @@
     body { margin:0; padding:0; background:#f3f6f3; font-family:Arial,Helvetica,sans-serif; -webkit-text-size-adjust:100%; }
     table { border-collapse:collapse; }
     img { border:0; display:block; height:auto; }
-    p { margin:0 0 15px; }
+    p { margin:0 0 14px; }
     @media screen and (max-width:640px) {
       .container { width:100%!important; }
-      .pad { padding:26px 20px!important; }
-      .hero-title { font-size:28px!important; }
-      .badge-img { width:155px!important; }
+      .pad { padding:24px 20px!important; }
+      .hero-title { font-size:26px!important; }
+      .badge-img { width:130px!important; }
       .logo-img { width:100%!important; max-width:100%!important; }
-      .twocol { display:block!important; width:100%!important; }
-      .mobile-center { text-align:center!important; }
     }
   </style>
 </head>
 <body style="margin:0;padding:0;background:#f3f6f3;font-family:Arial,Helvetica,sans-serif;color:#173c2c;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Congratulations! Your outlet has been officially approved and onboarded to the GoEatOne Partner Network.</div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your GoEatOne partner profile is ready for activation. Claim your business profile to get started.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f3">
   <tr>
     <td align="center" style="padding:32px 12px">
@@ -48,96 +43,47 @@
         <tr>
           <td style="height:6px;background:#ffc629;font-size:0;line-height:0">&nbsp;</td>
         </tr>
-        <!-- Headline & Intro -->
+
+        <!-- Concise Headline & Intro -->
         <tr>
-          <td class="pad" style="padding:36px 40px 18px">
-            <p style="margin:0 0 9px;color:#997000;font-size:12px;letter-spacing:2px;font-weight:bold;text-transform:uppercase">
-              GoEatOne · <%= isFounding ? 'Founding Partner Onboarding' : 'Business Partner Onboarding' %>
+          <td class="pad" style="padding:34px 40px 14px">
+            <p style="margin:0 0 8px;color:#997000;font-size:11.5px;letter-spacing:1.8px;font-weight:bold;text-transform:uppercase">
+              GoEatOne · <%= isFounding ? 'Founding Partner' : 'Partner Onboarding' %>
             </p>
-            <h1 class="hero-title" style="margin:0 0 16px;font-size:32px;line-height:1.2;color:#06462f;letter-spacing:-0.6px">
-              We’ve given your business a head start.
+            <h1 class="hero-title" style="margin:0 0 14px;font-size:28px;line-height:1.2;color:#06462f;letter-spacing:-0.4px">
+              Your Partner Profile is Ready.
             </h1>
-            <p style="font-size:15px;line-height:1.7;color:#40564b">Dear <strong><%= bName %></strong>,</p>
-            <p style="font-size:14.5px;line-height:1.7;color:#40564b">
-              Congratulations! Your merchant registration and documentation have been reviewed and approved by our administration team. Your business is now officially onboarded to the <strong>GoEatOne Partner Network</strong>!
+            <p style="font-size:15px;line-height:1.65;color:#40564b">
+              Hi <strong><%= bName %></strong>,
             </p>
-            <p style="font-size:14.5px;line-height:1.7;color:#40564b">
-              To give your kitchen and store the strongest momentum, your verified storefront profile has been initialized and is ready for customer ordering, dish curation, and priority delivery dispatch.
+            <p style="font-size:14.5px;line-height:1.65;color:#40564b;margin-bottom:6px">
+              Your GoEatOne partner profile has been approved and is ready for activation. Claim your profile below to set up your menu, operating hours, and start receiving orders.
             </p>
           </td>
         </tr>
 
-        <!-- Onboarded Business Details Box (No Credentials, Pure Business Details) -->
+        <!-- Primary CTA -->
         <tr>
-          <td class="pad" style="padding:4px 40px 22px">
-            <table role="presentation" width="100%" style="background:#f5f8f5;border:1px solid #deebe3;border-left:4px solid #ffc629;border-radius:12px">
-              <tr>
-                <td style="padding:22px 24px">
-                  <h2 style="margin:0 0 6px;color:#06462f;font-size:18px;font-weight:bold">Your Onboarded Business Profile</h2>
-                  <p style="font-size:13px;line-height:1.55;color:#40564b;margin:0 0 16px">Below are your verified outlet registration details on the GoEatOne platform:</p>
-                  
-                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;">
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;width:140px;font-weight:500;">Business Name:</td>
-                      <td style="padding:7px 0;font-weight:bold;color:#073f2d;"><%= bName %></td>
-                    </tr>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Category / Type:</td>
-                      <td style="padding:7px 0;font-weight:600;color:#073f2d;text-transform:capitalize;"><%= bType %></td>
-                    </tr>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Registered Address:</td>
-                      <td style="padding:7px 0;font-weight:600;color:#073f2d;"><%= bAddress %></td>
-                    </tr>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Registered Email:</td>
-                      <td style="padding:7px 0;font-weight:600;color:#073f2d;"><%= uEmail %></td>
-                    </tr>
-                    <% if (bPhone) { %>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Contact Phone:</td>
-                      <td style="padding:7px 0;font-weight:600;color:#073f2d;"><%= bPhone %></td>
-                    </tr>
-                    <% } %>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Onboarding Status:</td>
-                      <td style="padding:7px 0;font-weight:bold;color:#00753a;">
-                        <span style="display:inline-block;width:8px;height:8px;background:#00a854;border-radius:50%;margin-right:6px;"></span>Active &amp; Verified Partner
-                      </td>
-                    </tr>
-                    <tr>
-                      <td style="padding:7px 0;color:#557064;font-weight:500;">Commercial Tier:</td>
-                      <td style="padding:7px 0;font-weight:bold;color:#997000;">
-                        <%= isFounding ? 'Founding Partner (3 Months 0% Commission)' : 'Standard Marketplace Tier' %>
-                      </td>
-                    </tr>
-                  </table>
-
-                  <div style="margin-top:16px;padding-top:12px;border-top:1px solid #deebe3;font-size:12px;color:#54675b;line-height:1.55">
-                    You can access your partner dashboard using the sign-in credentials provided in your initial registration email. If you need to reset your password at any time, you can do so directly on the login screen.
-                  </div>
-                </td>
-              </tr>
-            </table>
+          <td class="pad" style="padding:6px 40px 26px;text-align:center">
+            <a href="<%= claimUrl %>" target="_blank" style="display:inline-block;padding:14px 36px;background:#06462f;color:#ffffff;font-size:14.5px;font-weight:bold;text-decoration:none;border-radius:30px;box-shadow:0 4px 14px rgba(6,70,47,0.25);">
+              Claim &amp; Activate Profile &rarr;
+            </a>
           </td>
         </tr>
 
         <% if (isFounding) { %>
-        <!-- Founding Partner Badge -->
+        <!-- Founding Partner Offer Banner with Badge Inside Container -->
         <tr>
-          <td align="center" class="pad" style="padding:8px 40px 16px">
-            <img class="badge-img" src="<%= badgeUrl %>" alt="GoEatOne Founding Partner" width="176" style="width:176px;max-width:65%;height:auto;border:0;">
-          </td>
-        </tr>
-        <!-- Founding Partner Offer Banner -->
-        <tr>
-          <td class="pad" style="padding:0 40px 24px">
-            <table role="presentation" width="100%" style="background:#004b32;border-radius:12px">
+          <td class="pad" style="padding:0 40px 28px">
+            <table role="presentation" width="100%" style="background:#004b32;border-radius:14px;overflow:hidden">
               <tr>
-                <td style="padding:26px 22px;text-align:center">
-                  <div style="color:#ffd34b;font-size:12px;font-weight:bold;letter-spacing:1.5px;text-transform:uppercase">Founding Partner Privilege</div>
-                  <div style="font-size:34px;font-weight:800;line-height:1.15;color:#fff;margin:10px 0">3 MONTHS<br><span style="color:#ffd34b">0% COMMISSION</span></div>
-                  <div style="font-size:14px;line-height:1.5;color:#fff">on all eligible marketplace sales, giving your revenue maximum growth</div>
+                <td style="padding:26px 24px;text-align:center">
+                  <div style="margin:0 auto 14px;text-align:center">
+                    <img class="badge-img" src="<%= badgeUrl %>" alt="GoEatOne Founding Partner" width="140" style="width:140px;max-width:55%;height:auto;border:0;margin:0 auto;border-radius:10px;">
+                  </div>
+                  <div style="color:#ffd34b;font-size:11.5px;font-weight:bold;letter-spacing:1.6px;text-transform:uppercase">Founding Partner Privilege</div>
+                  <div style="font-size:32px;font-weight:800;line-height:1.15;color:#fff;margin:8px 0">3 MONTHS<br><span style="color:#ffd34b">0% COMMISSION</span></div>
+                  <div style="font-size:13.5px;line-height:1.5;color:#e2efe7;max-width:400px;margin:0 auto">on all eligible marketplace sales for your first 3 months</div>
                 </td>
               </tr>
             </table>
@@ -145,22 +91,10 @@
         </tr>
         <% } %>
 
-        <!-- Getting Started & Dashboard Access -->
+        <!-- Warm Sign-off -->
         <tr>
-          <td class="pad" style="padding:1px 40px 30px">
-            <h2 style="font-size:19px;color:#06462f;margin:0 0 12px">Start Receiving Orders &amp; Managing Your Kitchen</h2>
-            <p style="color:#40564b;font-size:14px;line-height:1.7">
-              Your partner outlet is fully operational. Open the <strong>GoEatOne Partner Hub</strong> to review your food catalog, adjust pricing, specify preparation times, set your daily operating hours, and link your payout bank account.
-            </p>
-
-            <div style="text-align:center;margin:24px 0 20px;">
-              <a href="<%= dashboardUrl %>" target="_blank" style="display:inline-block;padding:13px 34px;background:#06462f;color:#ffffff;font-size:14px;font-weight:bold;text-decoration:none;border-radius:30px;box-shadow:0 4px 14px rgba(6,70,47,0.25);">
-                Open Partner Dashboard &rarr;
-              </a>
-            </div>
-
-            <p style="font-size:14px;line-height:1.65;color:#40564b;margin:22px 0 0">
-              Welcome to the family. We look forward to scaling your business with you!<br><br>
+          <td class="pad" style="padding:0 40px 30px">
+            <p style="font-size:14px;line-height:1.65;color:#40564b;margin:0">
               Warm regards,<br>
               <strong>GoEatOne Partner Onboarding Team</strong>
             </p>
@@ -180,13 +114,13 @@
             </div>
             <div style="color:#b9d1c3;font-size:11px;line-height:1.6;margin-top:15px">
               &copy; <%= typeof year !== 'undefined' ? year : 2026 %> GoEatOne. All rights reserved.<br>
-              <strong style="color:#d4e8dc">GoEatOne GLOBAL</strong><br>
+              <strong style="color:#d4e8dc">GoEatOne</strong><br>
               71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom
             </div>
             <!-- Opt-out Link (Smaller) -->
             <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);font-size:10.5px;color:#9cb8a7">
               Do not wish to have your restaurant listed on GoEatOne? 
-              <a href="<%= typeof optOutUrl !== 'undefined' && optOutUrl ? optOutUrl : 'https://go-eat-webapp.vercel.app/partners/opt-out' %>" target="_blank" style="color:#fca5a5;text-decoration:underline;font-weight:600">
+              <a href="<%= optOutLink %>" target="_blank" style="color:#fca5a5;text-decoration:underline;font-weight:600">
                 Decline invitation &amp; request profile removal
               </a>
             </div>
