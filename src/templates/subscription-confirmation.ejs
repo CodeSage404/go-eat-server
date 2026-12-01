@@ -7,7 +7,7 @@
   var comm = (typeof commission !== 'undefined' && commission) ? commission : (tier === 'unlimited' ? '0% on first ₦500k food sales (8% above threshold)' : 'Flat 5% marketplace commission');
   var ref = (typeof reference !== 'undefined' && reference) ? reference : `SUB-${Date.now().toString().slice(-8)}`;
   var renewal = (typeof renewalDate !== 'undefined' && renewalDate) ? renewalDate : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : 'https://goeatone.com/images/goeatone_logo_dark.jpg';
+  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : 'https://go-eat-webapp.vercel.app/images/goeatone_logo_dark.jpg';
 %>
 <!DOCTYPE html>
 <html lang="en">

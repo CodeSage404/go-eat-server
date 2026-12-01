@@ -441,7 +441,7 @@ class EmailService {
       country?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
     const claimUrl = data.claimUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}&code=${encodeURIComponent(data.claimCode || '')}`;
     const optOutUrl = data.optOutUrl || `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(email)}`;
 
@@ -507,7 +507,7 @@ class EmailService {
       optOutUrl?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
     const claimTargetUrl = data.loginUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}`;
     const htmlContent = renderTemplate('WELCOME_PARTNER', {
       ...data,

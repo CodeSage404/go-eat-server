@@ -561,7 +561,7 @@ class AdminController {
                         phoneNumber: phone,
                         email: email.toLowerCase(),
                         isFoundingPartner: true,
-                        loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
+                        loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
                     });
                 }
                 catch (mailErr) {

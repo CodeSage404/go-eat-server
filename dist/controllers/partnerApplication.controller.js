@@ -273,7 +273,7 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
     });
     // 1. Dispatch "Claim Your Provisional Business Profile" email to the applicant (NO passwords emailed per UK compliance)
     try {
-        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
         const claimUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}&code=${encodeURIComponent(claimCode)}`;
         const optOutUrl = `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(optOutToken)}`;
         await email_service_1.default.sendPartnerApplicationReceived(normalizedEmail, {
@@ -454,7 +454,7 @@ exports.updatePartnerApplicationStatus = (0, catchAsync_1.catchAsync)(async (req
     // If status is updated to approved in the admin dashboard, dispatch Founding Partner Onboarding Email
     if (status === 'approved') {
         try {
-            const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+            const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
             const approvedEmail = application.email.toLowerCase().trim();
             const claimProfileUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(approvedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`;
             await email_service_1.default.sendFoundingPartnerOnboarded(approvedEmail, {
@@ -588,7 +588,7 @@ exports.adminGrantAccess = (0, catchAsync_1.catchAsync)(async (req, res) => {
         await email_service_1.default.sendTemplateEmail(normalizedEmail, 'WELCOME_PARTNER', 'GoEat Vendor Portal — Access Granted!', {
             partnerName: application.ownerName,
             restaurantName: application.businessName,
-            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}`,
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}`,
             email: normalizedEmail,
             password: generatedPassword,
         }, 'partners');
@@ -709,7 +709,7 @@ exports.adminApproveApplication = (0, catchAsync_1.catchAsync)(async (req, res) 
             email: normalizedEmail,
             country: application.country || 'Nigeria',
             isFoundingPartner: true,
-            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`,
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`,
         });
         logger_1.default.info(`📧 Founding partner onboarding email dispatched upon approval to ${normalizedEmail}`);
     }
