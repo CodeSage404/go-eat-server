@@ -54,7 +54,7 @@ const review_model_1 = __importDefault(require("../models/review.model"));
 const setting_model_1 = __importDefault(require("../models/setting.model"));
 const category_model_1 = __importDefault(require("../models/category.model"));
 const partnerApplication_model_1 = __importDefault(require("../models/partnerApplication.model"));
-const accountDeletionRequest_model_1 = __importDefault(require("../models/accountDeletionRequest.model"));
+const accountDeletionRequest_model_1 = __importStar(require("../models/accountDeletionRequest.model"));
 const notification_service_1 = __importDefault(require("../services/notification.service"));
 const marketing_service_1 = __importDefault(require("../services/marketing.service"));
 const email_util_1 = __importDefault(require("../utils/email.util"));
@@ -142,6 +142,8 @@ class AdminController {
             }
             if (status && status !== 'all')
                 filter.status = status;
+            // Soft-deleted (account deletion processed) users are hidden from the standard user list
+            filter.isDeleted = { $ne: true };
             const regionFilter = this.getRegionFilter(req);
             Object.assign(filter, regionFilter);
             const users = await user_model_1.default.find(filter).select('-password').sort({ createdAt: -1 });
@@ -1407,15 +1409,53 @@ class AdminController {
         this.getAccountDeletionRequests = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const { status } = req.query;
             const filter = {};
-            if (status)
+            if (status && status !== 'all')
                 filter.status = status;
             const requests = await accountDeletionRequest_model_1.default.find(filter)
-                .populate('user', 'name email phoneNumber role')
+                .populate('user', 'name email phoneNumber role status isDeleted deletedAt country countryCode profileImage createdAt lastLoginAt')
                 .sort({ requestedAt: -1 });
             res.status(200).json({
                 status: 'success',
                 results: requests.length,
                 data: { requests },
+            });
+        });
+        /**
+         * Get a single account deletion request by ID (includes the retained user record)
+         */
+        this.getAccountDeletionRequest = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const request = await accountDeletionRequest_model_1.default.findById(req.params.id)
+                .populate('user', 'name email phoneNumber role status isDeleted deletedAt country countryCode profileImage createdAt lastLoginAt');
+            if (!request) {
+                throw new appError_1.default('Account deletion request not found', 404);
+            }
+            res.status(200).json({
+                status: 'success',
+                data: { request },
+            });
+        });
+        /**
+         * Update the status of an account deletion request (e.g. cancel a pending request)
+         */
+        this.updateAccountDeletionRequestStatus = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const { id } = req.params;
+            const { status, adminNotes } = req.body;
+            if (status && !Object.values(accountDeletionRequest_model_1.DeletionRequestStatus).includes(status)) {
+                throw new appError_1.default('Invalid status value', 400);
+            }
+            const request = await accountDeletionRequest_model_1.default.findById(id);
+            if (!request) {
+                throw new appError_1.default('Account deletion request not found', 404);
+            }
+            if (status)
+                request.status = status;
+            if (typeof adminNotes === 'string')
+                request.adminNotes = adminNotes;
+            await request.save();
+            res.status(200).json({
+                status: 'success',
+                message: `Account deletion request status updated to ${request.status}`,
+                data: { request },
             });
         });
         /**

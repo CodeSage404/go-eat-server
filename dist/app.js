@@ -57,6 +57,7 @@ const catalogImport_routes_1 = __importDefault(require("./routes/catalogImport.r
 const legalDocument_routes_1 = __importDefault(require("./routes/legalDocument.routes"));
 const activity_service_1 = __importDefault(require("./services/activity.service"));
 const marketing_service_1 = __importDefault(require("./services/marketing.service"));
+const accountDeletion_service_1 = __importDefault(require("./services/accountDeletion.service"));
 const keepAlive_1 = require("./utils/keepAlive");
 const swagger_ui_express_1 = __importDefault(require("swagger-ui-express"));
 const swagger_1 = require("./config/swagger");
@@ -121,6 +122,7 @@ class App {
         this.handleErrors();
         activity_service_1.default.startInactivityCron();
         marketing_service_1.default.startCampaignCron();
+        accountDeletion_service_1.default.startDeletionCron();
     }
     database() {
         (0, db_1.default)();

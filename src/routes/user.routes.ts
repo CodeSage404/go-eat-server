@@ -474,12 +474,12 @@ router.post('/buddy/resend-invite', userController.resendBuddyInvite);
  *     tags:
  *       - Users
  *     summary: Delete Current User Account (Self-Service)
- *     description: Permanently deletes the authenticated user's account and any associated personal and business data in compliance with App Store Guideline 5.1.1(v) and GDPR.
+ *     description: Records a scheduled account deletion request for the authenticated user. Deletion is not performed immediately; the request is queued for review and a delayed wipe. Complies with App Store Guideline 5.1.1(v) and GDPR.
  *     security:
  *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Account successfully deleted.
+ *         description: Account deletion request recorded.
  *         content:
  *           application/json:
  *             schema:
@@ -490,7 +490,7 @@ router.post('/buddy/resend-invite', userController.resendBuddyInvite);
  *                   example: success
  *                 message:
  *                   type: string
- *                   example: Account and associated personal data deleted successfully
+ *                   example: Your account deletion request has been received and is being processed.
  *       401:
  *         description: Unauthorized. Missing or invalid authentication token.
  *       404:
@@ -504,8 +504,8 @@ router.delete('/account', userController.deleteMyAccount);
  *   post:
  *     tags:
  *       - Users
- *     summary: Submit Account Deletion Request (User Survey & 24h Scheduled Wipe)
- *     description: Records an authenticated user's account deletion request with selected survey reasons and optional feedback. Schedules permanent wiping in 24 hours and forwards the entry to the admin dashboard.
+ *     summary: Submit Account Deletion Request (User Survey)
+ *     description: Records an authenticated user's account deletion request with selected survey reasons and optional feedback. Deletion is scheduled for a delayed wipe and the entry is forwarded to the admin dashboard.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -540,7 +540,7 @@ router.delete('/account', userController.deleteMyAccount);
  *                   example: success
  *                 message:
  *                   type: string
- *                   example: Your account deletion request has been recorded. Your account and personal data will be permanently deleted within 24 hours.
+ *                   example: Your account deletion request has been received and is being processed.
  *                 data:
  *                   type: object
  *                   properties:

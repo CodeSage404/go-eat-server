@@ -72,6 +72,9 @@ exports.protect = (0, catchAsync_1.catchAsync)(async (req, res, next) => {
     if (currentUser.status === 'suspended') {
         return next(new appError_1.default('Your account has been suspended. Please contact support.', 403));
     }
+    if (currentUser.isDeleted) {
+        return next(new appError_1.default('This account is no longer active.', 401));
+    }
     // Check if password was changed after token was issued
     if (currentUser.hasChangedPasswordAfter && currentUser.hasChangedPasswordAfter(decoded.iat)) {
         return next(new appError_1.default('Password recently changed. Please log in again.', 401));
@@ -106,7 +109,7 @@ exports.optionalAuth = (0, catchAsync_1.catchAsync)(async (req, res, next) => {
     try {
         const decoded = jsonwebtoken_1.default.verify(token, jwtSecret);
         const currentUser = await user_model_1.default.findById(decoded.id);
-        if (currentUser && currentUser.status !== 'suspended') {
+        if (currentUser && currentUser.status !== 'suspended' && !currentUser.isDeleted) {
             req.user = currentUser;
         }
     }

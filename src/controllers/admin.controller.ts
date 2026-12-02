@@ -19,7 +19,7 @@ import Review from '../models/review.model';
 import Setting from '../models/setting.model';
 import Category from '../models/category.model';
 import PartnerApplication from '../models/partnerApplication.model';
-import AccountDeletionRequest from '../models/accountDeletionRequest.model';
+import AccountDeletionRequest, { DeletionRequestStatus } from '../models/accountDeletionRequest.model';
 import notificationService from '../services/notification.service';
 import marketingService from '../services/marketing.service';
 import emailUtil from '../utils/email.util';
@@ -168,6 +168,9 @@ class AdminController {
       filter.$or = [{ role }, { customRole: (role as string).toLowerCase() }];
     }
     if (status && status !== 'all') filter.status = status;
+
+    // Soft-deleted (account deletion processed) users are hidden from the standard user list
+    filter.isDeleted = { $ne: true };
 
     const regionFilter = this.getRegionFilter(req);
     Object.assign(filter, regionFilter);
@@ -737,9 +740,18 @@ class AdminController {
       restaurant.description = String(description).trim();
     }
     if (cuisine !== undefined) {
-      restaurant.cuisine = Array.isArray(cuisine)
-        ? cuisine.map((c: any) => String(c).trim()).filter(Boolean)
-        : String(cuisine)
+      let cuisineValue: any = cuisine;
+      if (typeof cuisine === 'string') {
+        try {
+          const parsed = JSON.parse(cuisine);
+          cuisineValue = Array.isArray(parsed) ? parsed : cuisine.split(',');
+        } catch {
+          cuisineValue = cuisine.split(',');
+        }
+      }
+      restaurant.cuisine = Array.isArray(cuisineValue)
+        ? cuisineValue.map((c: any) => String(c).trim()).filter(Boolean)
+        : String(cuisineValue)
             .split(',')
             .map((c) => c.trim())
             .filter(Boolean);
@@ -761,32 +773,65 @@ class AdminController {
     if (outletType !== undefined && String(outletType).trim()) {
       restaurant.outletType = String(outletType).trim() as any;
     }
-    if (address && typeof address === 'object') {
+    let addressPayload: any = address;
+    if (typeof address === 'string') {
+      try {
+        addressPayload = JSON.parse(address);
+      } catch {
+        addressPayload = null;
+      }
+    }
+    if (addressPayload && typeof addressPayload === 'object') {
       restaurant.address = {
         ...restaurant.address,
-        ...(address.street !== undefined ? { street: String(address.street).trim() } : {}),
-        ...(address.city !== undefined ? { city: String(address.city).trim() } : {}),
-        ...(address.state !== undefined ? { state: String(address.state).trim() } : {}),
-        ...(address.zipCode !== undefined ? { zipCode: String(address.zipCode).trim() } : {}),
+        ...(addressPayload.street !== undefined ? { street: String(addressPayload.street).trim() } : {}),
+        ...(addressPayload.city !== undefined ? { city: String(addressPayload.city).trim() } : {}),
+        ...(addressPayload.state !== undefined ? { state: String(addressPayload.state).trim() } : {}),
+        ...(addressPayload.zipCode !== undefined ? { zipCode: String(addressPayload.zipCode).trim() } : {}),
       };
+    }
+
+    // Admin-managed partner branding (business logo, cover image)
+    if (req.files) {
+      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+      const toPath = (file: Express.Multer.File) =>
+        file.path && file.path.startsWith('http') ? file.path : `/uploads/${file.filename}`;
+
+      const currentImages = (restaurant.images as any) || {};
+      if (files['logo'] && files['logo'][0]) {
+        restaurant.images = { ...currentImages, logo: toPath(files['logo'][0]) } as any;
+      }
+      if (files['cover'] && files['cover'][0]) {
+        restaurant.images = { ...((restaurant.images as any) || currentImages), cover: toPath(files['cover'][0]) } as any;
+      }
     }
 
     await restaurant.save();
 
-    // Update linked owner user details if provided
-    if (restaurant.owner && (ownerName !== undefined || ownerEmail !== undefined || ownerPhoneNumber !== undefined)) {
-      const ownerUser = await User.findById(restaurant.owner);
-      if (ownerUser) {
-        if (ownerName !== undefined && String(ownerName).trim()) {
-          ownerUser.name = String(ownerName).trim();
+    // Update linked owner user details if provided (including profile photo)
+    if (restaurant.owner) {
+      const ownerFiles = (req.files || {}) as { [fieldname: string]: Express.Multer.File[] };
+      const hasOwnerPhoto = Boolean(ownerFiles['ownerImage'] && ownerFiles['ownerImage'][0]);
+      if (ownerName !== undefined || ownerEmail !== undefined || ownerPhoneNumber !== undefined || hasOwnerPhoto) {
+        const ownerUser = await User.findById(restaurant.owner);
+        if (ownerUser) {
+          if (ownerName !== undefined && String(ownerName).trim()) {
+            ownerUser.name = String(ownerName).trim();
+          }
+          if (ownerEmail !== undefined && String(ownerEmail).trim()) {
+            ownerUser.email = String(ownerEmail).trim().toLowerCase();
+          }
+          if (ownerPhoneNumber !== undefined) {
+            ownerUser.phoneNumber = String(ownerPhoneNumber).trim();
+          }
+          if (hasOwnerPhoto) {
+            const file = ownerFiles['ownerImage'][0];
+            (ownerUser as any).profileImage = file.path && file.path.startsWith('http')
+              ? file.path
+              : `/uploads/${file.filename}`;
+          }
+          await ownerUser.save({ validateBeforeSave: false });
         }
-        if (ownerEmail !== undefined && String(ownerEmail).trim()) {
-          ownerUser.email = String(ownerEmail).trim().toLowerCase();
-        }
-        if (ownerPhoneNumber !== undefined) {
-          ownerUser.phoneNumber = String(ownerPhoneNumber).trim();
-        }
-        await ownerUser.save({ validateBeforeSave: false });
       }
     }
 
@@ -1151,18 +1196,31 @@ class AdminController {
       throw new AppError('Please provide name, price, category and restaurantId', 400);
     }
 
-    // Resolve category (find or create if it's a name instead of ObjectId)
+    // Resolve category (find or create if it's a name instead of ObjectId).
+    // Prefer a category owned by this outlet, then fall back to a global menu
+    // category with the same name. Without the global lookup, onboarding created
+    // a second "Starters" scoped to the outlet and the Categories page showed
+    // duplicates of everything.
     let categoryId = category;
     if (!mongoose.Types.ObjectId.isValid(category)) {
+      const nameRegex = new RegExp(`^${escapeRegex(String(category).trim())}$`, 'i');
       let existingCategory = await Category.findOne({
-        name: { $regex: new RegExp(`^${escapeRegex(category.trim())}$`, 'i') },
-        restaurant: restaurantId
+        name: nameRegex,
+        restaurant: restaurantId,
       });
       if (!existingCategory) {
+        existingCategory = await Category.findOne({
+          name: nameRegex,
+          isGlobal: true,
+          $or: [{ parentId: { $exists: false } }, { parentId: null }],
+        });
+      }
+      if (!existingCategory) {
         existingCategory = await Category.create({
-          name: category.trim(),
+          name: String(category).trim(),
           restaurant: restaurantId,
-          order: 0
+          order: 0,
+          categoryKind: 'MENU',
         });
       }
       categoryId = existingCategory._id;
@@ -1192,15 +1250,40 @@ class AdminController {
    * Update menu item (Admin)
    */
   public updateMenuItem = catchAsync(async (req: Request, res: Response) => {
+    const existingItem = await FoodItem.findById(req.params.id);
+    if (!existingItem) {
+      throw new AppError('Menu item not found', 404);
+    }
+
+    // Accept a category NAME and resolve/create it, so the admin can type a new
+    // section instead of being restricted to an existing dropdown.
+    if (req.body.category && !mongoose.Types.ObjectId.isValid(req.body.category)) {
+      const restaurantId = req.body.restaurant || existingItem.restaurant;
+      const nameRegex = new RegExp(`^${escapeRegex(String(req.body.category).trim())}$`, 'i');
+      let category = await Category.findOne({ name: nameRegex, restaurant: restaurantId });
+      if (!category) {
+        category = await Category.findOne({
+          name: nameRegex,
+          isGlobal: true,
+          $or: [{ parentId: { $exists: false } }, { parentId: null }],
+        });
+      }
+      if (!category) {
+        category = await Category.create({
+          name: String(req.body.category).trim(),
+          restaurant: restaurantId,
+          order: 0,
+          categoryKind: 'MENU',
+        });
+      }
+      req.body.category = category._id;
+    }
+
     const menuItem = await FoodItem.findByIdAndUpdate(
       req.params.id,
       req.body,
       { returnDocument: 'after', runValidators: true }
     );
-
-    if (!menuItem) {
-      throw new AppError('Menu item not found', 404);
-    }
 
     res.status(200).json({
       status: 'success',
@@ -1691,16 +1774,61 @@ class AdminController {
   public getAccountDeletionRequests = catchAsync(async (req: Request, res: Response) => {
     const { status } = req.query;
     const filter: any = {};
-    if (status) filter.status = status;
+    if (status && status !== 'all') filter.status = status;
 
     const requests = await AccountDeletionRequest.find(filter)
-      .populate('user', 'name email phoneNumber role')
+      .populate('user', 'name email phoneNumber role status isDeleted deletedAt country countryCode profileImage createdAt lastLoginAt')
       .sort({ requestedAt: -1 });
 
     res.status(200).json({
       status: 'success',
       results: requests.length,
       data: { requests },
+    });
+  });
+
+  /**
+   * Get a single account deletion request by ID (includes the retained user record)
+   */
+  public getAccountDeletionRequest = catchAsync(async (req: Request, res: Response) => {
+    const request = await AccountDeletionRequest.findById(req.params.id)
+      .populate('user', 'name email phoneNumber role status isDeleted deletedAt country countryCode profileImage createdAt lastLoginAt');
+
+    if (!request) {
+      throw new AppError('Account deletion request not found', 404);
+    }
+
+    res.status(200).json({
+      status: 'success',
+      data: { request },
+    });
+  });
+
+  /**
+   * Update the status of an account deletion request (e.g. cancel a pending request)
+   */
+  public updateAccountDeletionRequestStatus = catchAsync(async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const { status, adminNotes } = req.body;
+
+    if (status && !Object.values(DeletionRequestStatus).includes(status)) {
+      throw new AppError('Invalid status value', 400);
+    }
+
+    const request = await AccountDeletionRequest.findById(id);
+    if (!request) {
+      throw new AppError('Account deletion request not found', 404);
+    }
+
+    if (status) request.status = status;
+    if (typeof adminNotes === 'string') request.adminNotes = adminNotes;
+
+    await request.save();
+
+    res.status(200).json({
+      status: 'success',
+      message: `Account deletion request status updated to ${request.status}`,
+      data: { request },
     });
   });
 

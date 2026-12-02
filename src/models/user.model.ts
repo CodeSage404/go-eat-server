@@ -22,6 +22,8 @@ export interface IUser extends Document {
   password?: string;
   role: UserRole;
   status: UserStatus;
+  isDeleted?: boolean;
+  deletedAt?: Date;
   phoneNumber?: string;
   customRole?: string;
   restaurantId?: mongoose.Types.ObjectId;
@@ -176,6 +178,14 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: Object.values(UserStatus),
       default: UserStatus.ACTIVE,
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    deletedAt: {
+      type: Date,
     },
     phoneNumber: {
       type: String,

@@ -1404,6 +1404,62 @@ router.delete('/users/:id', (0, auth_middleware_1.checkPermission)('users.delete
 router.get('/account-deletion-requests', (0, auth_middleware_1.checkPermission)('users.view'), admin_controller_1.default.getAccountDeletionRequests);
 /**
  * @openapi
+ * /api/v1/admin/account-deletion-requests/{id}:
+ *   get:
+ *     tags:
+ *       - Admin
+ *     summary: Get a single account deletion request (includes retained user record)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Deletion request returned
+ *       404:
+ *         description: Deletion request not found
+ */
+router.get('/account-deletion-requests/:id', (0, auth_middleware_1.checkPermission)('users.view'), admin_controller_1.default.getAccountDeletionRequest);
+/**
+ * @openapi
+ * /api/v1/admin/account-deletion-requests/{id}:
+ *   patch:
+ *     tags:
+ *       - Admin
+ *     summary: Update an account deletion request status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               status:
+ *                 type: string
+ *                 enum: [pending, processing, completed, cancelled]
+ *               adminNotes:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Deletion request updated
+ *       404:
+ *         description: Deletion request not found
+ */
+router.patch('/account-deletion-requests/:id', (0, auth_middleware_1.checkPermission)('users.view'), admin_controller_1.default.updateAccountDeletionRequestStatus);
+/**
+ * @openapi
  * /api/v1/admin/roles-permissions:
  *   get:
  *     tags:

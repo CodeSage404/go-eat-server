@@ -9,6 +9,42 @@ import { UserRole } from '../models/user.model';
 import { resolveRequestLocation, buildCountryFilter } from '../utils/locationResolver';
 import { escapeRegex } from '../utils/security.util';
 
+/**
+ * Names that were previously shipped as hardcoded "menu presets" in the admin
+ * and in the server constants. They are no longer seeded, and this list lets an
+ * admin purge the rows that were created from them before this change.
+ */
+const PRESET_MENU_SECTION_NAMES = [
+  'Starters', 'Main Meals', 'Desserts', 'Drinks', 'Breakfast', 'Kids Meals', 'Vegan', 'Vegetarian', 'Combos',
+  'Soup', 'Spring Rolls', 'Chicken Wings', 'Salad', 'Small Chops', 'Pepper Soup', 'Asun', 'Samosa',
+  'Rice', 'Pasta', 'Pizza', 'Burgers', 'Shawarma', 'Sandwiches', 'Swallow', 'Local Dishes', 'Seafood', 'Grills',
+  'Cake', 'Ice Cream', 'Cheesecake', 'Doughnuts', 'Fruit', 'Parfait', 'Waffles',
+  'Soft Drinks', 'Juice', 'Smoothies', 'Coffee', 'Tea', 'Milkshake', 'Energy Drinks', 'Cocktails', 'Water',
+  'Pancakes', 'Eggs & Toast', 'Oatmeal', 'Akara & Pap', 'Yam & Egg',
+  'Chicken Nuggets', 'Mini Burger', 'Mini Pizza', 'Fries & Sausage',
+  'Vegan Salad', 'Plant-based Wrap', 'Vegan Rice', 'Stir Fry Veggies',
+  'Veggie Pizza', 'Veggie Pasta', 'Veggie Burger',
+  'Family Pack', 'Couple Combo', 'Lunch Special', 'Meal Deal',
+  'Skewers & Grills', 'Fried Bites', 'Staple Bites', 'Street Meals', 'Refreshments',
+  'Beef Suya', 'Chicken Suya', 'Ram Suya', 'Kidney/Gizzard', 'Turkey Wings', 'Grilled Catfish',
+  'Puff Puff', 'Akara', 'Chin Chin', 'Buns', 'Yam Balls', 'Plantain Chips',
+  'Roasted Plantain (Bole)', 'Roasted Corn', 'Roasted Yam', 'Fried Sweet Potato',
+  'Moi Moi', 'Masa', 'Nkwobi', 'Abacha', 'Asun Bowl', 'Ewa Agoyin',
+  'Zobo', 'Kunu', 'Soba', 'Fresh Palm Wine', 'Chilled Drinks', 'Tiger Nut Milk',
+  'Fresh Produce', 'Meat & Poultry', 'Fish & Seafood', 'Dairy & Eggs', 'Bakery', 'Frozen Foods', 'Snacks',
+  'Pantry', 'Baby Products', 'Household', 'Cleaning Supplies',
+  'Vegetables', 'Fruits', 'Herbs', 'Tubers & Roots', 'Peppers & Tomatoes',
+  'Beef', 'Chicken', 'Goat Meat', 'Turkey', 'Lamb', 'Fresh Fish', 'Smoked Fish', 'Shrimps & Prawns', 'Stockfish', 'Crayfish',
+  'Milk', 'Cheese', 'Butter', 'Yogurt', 'Eggs', 'Bread', 'Pastries', 'Biscuits',
+  'Frozen Vegetables', 'Frozen Poultry', 'Frozen Seafood', 'Chips & Crisps', 'Nuts & Seeds', 'Popcorn', 'Chocolates',
+  'Carbonated Drinks', 'Juices', 'Malt Drinks', 'Wines & Spirits', 'Beans', 'Flour', 'Oil', 'Noodles', 'Spices & Seasoning', 'Sugar & Salt',
+  'Baby Formula', 'Diapers & Wipes', 'Baby Cereals', 'Baby Toiletries',
+  'Paper Towels', 'Foil & Wrap', 'Batteries', 'Light Bulbs',
+  'Detergents', 'Bleach & Disinfectants', 'Dishwashing Liquids', 'Air Fresheners',
+];
+
+const PRESET_SPECIALTY_CODES = ['SPECIALTY_HEALTH', 'SPECIALTY_PET', 'SPECIALTY_FLOWER'];
+
 class CategoryController {
   /**
    * Get all categories (Global / Cravings categories for Home Screen)
@@ -16,12 +52,16 @@ class CategoryController {
    */
   public getAllCategories = catchAsync(async (req: Request, res: Response) => {
     const { country, countryCode } = resolveRequestLocation(req);
-    const { restaurant, onlyMine, sellingModel, parentId, isSystemPermanent, includeCounts } = req.query;
+    const { restaurant, onlyMine, sellingModel, parentId, isSystemPermanent, categoryKind, includeCounts } = req.query;
 
     let filter: any = {};
 
     if (sellingModel) {
       filter.sellingModel = sellingModel;
+    }
+
+    if (categoryKind === 'OUTLET' || categoryKind === 'MENU') {
+      filter.categoryKind = categoryKind;
     }
 
     if (parentId !== undefined) {
@@ -529,6 +569,66 @@ class CategoryController {
     res.status(204).json({
       status: 'success',
       data: null,
+    });
+  });
+
+  /**
+   * Remove the menu sections/subcategories that used to be shipped as presets.
+   * Only untouched rows are removed: categories with menu items, child
+   * categories, or an owning partner are reported and kept.
+   */
+  public purgePresetCategories = catchAsync(async (_req: Request, res: Response) => {
+    const deleted: string[] = [];
+    const kept: { name: string; reason: string }[] = [];
+
+    const hasItems = async (id: any) => {
+      const [items, children] = await Promise.all([
+        FoodItem.countDocuments({ category: id }),
+        Category.countDocuments({ parentId: id }),
+      ]);
+      return { items, children };
+    };
+
+    // 1. Former permanent specialty children (Health & Wellness, Pet Shop, Flower Shop)
+    const seededSubcats = await Category.find({ systemCode: { $in: PRESET_SPECIALTY_CODES } });
+    for (const cat of seededSubcats) {
+      const { items, children } = await hasItems(cat._id);
+      if (items > 0 || children > 0) {
+        kept.push({ name: cat.name, reason: `${items} item(s), ${children} subcategory(ies) attached` });
+        continue;
+      }
+      await Category.findByIdAndDelete(cat._id);
+      deleted.push(cat.name);
+    }
+
+    // 2. Previously preset menu sections/subcategories that were never used
+    const nameMatchers = PRESET_MENU_SECTION_NAMES.map(
+      (n) => new RegExp(`^${escapeRegex(n)}$`, 'i')
+    );
+    const candidates = await Category.find({
+      name: { $in: nameMatchers },
+      isSystemPermanent: { $ne: true },
+      $and: [
+        { $or: [{ restaurant: { $exists: false } }, { restaurant: null }] },
+      ],
+    });
+
+    for (const cat of candidates) {
+      const { items, children } = await hasItems(cat._id);
+      if (items > 0 || children > 0) {
+        kept.push({ name: cat.name, reason: `${items} item(s), ${children} subcategory(ies) attached` });
+        continue;
+      }
+      await Category.findByIdAndDelete(cat._id);
+      deleted.push(cat.name);
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message: deleted.length
+        ? `Removed ${deleted.length} unused preset menu categories. ${kept.length} were kept because they are in use.`
+        : 'No unused preset menu categories were found.',
+      data: { deleted, kept },
     });
   });
 

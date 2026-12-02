@@ -121,39 +121,24 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
     let user = await user_model_1.default.findOne({
         $or: [{ email: normalizedEmail }, { phoneNumber: normalizedPhone }],
     });
-    if (user && user.role === user_model_1.UserRole.VENDOR) {
-        throw new appError_1.default('A partner account with this email address or phone number already exists. Please log in to your partner account.', 400);
+    if (user) {
+        if (user.role === user_model_1.UserRole.VENDOR) {
+            throw new appError_1.default('A partner account with this email address or phone number already exists. Please log in to your partner account.', 400);
+        }
+        throw new appError_1.default(`This email or phone number is already registered as an active ${user.role} account. For account and payment security, please use a separate email address and phone number to register a partner store.`, 400);
     }
     const generatedPassword = `GoEatOne#${crypto_1.default.randomBytes(3).toString('hex').toUpperCase()}!`;
-    let isNewUser = false;
-    if (!user) {
-        user = await user_model_1.default.create({
-            name: resolvedOwnerName,
-            email: normalizedEmail,
-            phoneNumber: normalizedPhone,
-            password: generatedPassword,
-            role: user_model_1.UserRole.VENDOR,
-            status: user_model_1.UserStatus.ACTIVE,
-            isVerified: true,
-            country: resolvedCountry,
-        });
-        isNewUser = true;
-    }
-    else {
-        // SECURITY INTEGRITY CHECK: A Courier (RIDER), Admin, or Staff/SuperAdmin account must NEVER be overwritten to VENDOR!
-        if (user.role === user_model_1.UserRole.RIDER || user.role === user_model_1.UserRole.ADMIN || user.role === user_model_1.UserRole.STAFF || user.role === 'superadmin') {
-            throw new appError_1.default(`This email or phone number is already registered as an active ${user.role} account. For security, please use a separate email address to onboard your partner store.`, 400);
-        }
-        // Existing customer upgrading to partner
-        user.name = resolvedOwnerName || user.name;
-        user.role = user_model_1.UserRole.VENDOR;
-        user.status = user_model_1.UserStatus.ACTIVE;
-        user.isVerified = true;
-        user.country = resolvedCountry;
-        user.password = generatedPassword;
-        await user.save();
-        isNewUser = true;
-    }
+    const isNewUser = true;
+    user = await user_model_1.default.create({
+        name: resolvedOwnerName,
+        email: normalizedEmail,
+        phoneNumber: normalizedPhone,
+        password: generatedPassword,
+        role: user_model_1.UserRole.VENDOR,
+        status: user_model_1.UserStatus.ACTIVE,
+        isVerified: true,
+        country: resolvedCountry,
+    });
     // Check if restaurant already exists for this vendor
     let restaurant = await restaurant_model_1.default.findOne({ owner: user._id });
     if (!restaurant) {
@@ -542,6 +527,9 @@ exports.adminGrantAccess = (0, catchAsync_1.catchAsync)(async (req, res) => {
             isVerified: true,
         });
     }
+    else if (user.role !== user_model_1.UserRole.VENDOR) {
+        throw new appError_1.default(`Cannot grant partner access: this email or phone number belongs to an existing ${user.role} account.`, 400);
+    }
     let restaurant = await restaurant_model_1.default.findOne({ owner: user._id });
     if (!restaurant) {
         restaurant = await restaurant_model_1.default.create({
@@ -639,6 +627,9 @@ exports.adminApproveApplication = (0, catchAsync_1.catchAsync)(async (req, res) 
             isVerified: true,
         });
         newlyCreatedUser = true;
+    }
+    else if (user.role !== user_model_1.UserRole.VENDOR) {
+        throw new appError_1.default(`Cannot approve partner application: this email or phone number belongs to an existing ${user.role} account.`, 400);
     }
     let restaurant = application.onboardedRestaurant
         ? await restaurant_model_1.default.findById(application.onboardedRestaurant)
@@ -791,6 +782,9 @@ exports.claimPartnerProfile = (0, catchAsync_1.catchAsync)(async (req, res) => {
     const user = await user_model_1.default.findOne({ email: normalizedEmail });
     if (!user) {
         throw new appError_1.default('Associated merchant user account could not be found.', 404);
+    }
+    if (user.role !== user_model_1.UserRole.VENDOR) {
+        throw new appError_1.default(`This email belongs to an existing ${user.role} account and cannot be converted into a Partner account. Please use a separate email address.`, 403);
     }
     user.password = password;
     user.isVerified = true;

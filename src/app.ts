@@ -53,6 +53,7 @@ import catalogImportRoutes from './routes/catalogImport.routes';
 import legalDocumentRoutes from './routes/legalDocument.routes';
 import activityService from './services/activity.service';
 import marketingService from './services/marketing.service';
+import accountDeletionService from './services/accountDeletion.service';
 import { startKeepAlivePing } from './utils/keepAlive';
 
 import swaggerUi from 'swagger-ui-express';
@@ -130,6 +131,7 @@ class App {
     this.handleErrors();
     activityService.startInactivityCron();
     marketingService.startCampaignCron();
+    accountDeletionService.startDeletionCron();
   }
 
   private database(): void {

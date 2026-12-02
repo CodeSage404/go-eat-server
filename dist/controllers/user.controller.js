@@ -39,8 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const crypto_1 = __importDefault(require("crypto"));
 const user_model_1 = __importStar(require("../models/user.model"));
 const riderOnboarding_model_1 = __importDefault(require("../models/riderOnboarding.model"));
-const restaurant_model_1 = __importDefault(require("../models/restaurant.model"));
-const accountDeletionRequest_model_1 = __importDefault(require("../models/accountDeletionRequest.model"));
+const accountDeletionRequest_model_1 = __importStar(require("../models/accountDeletionRequest.model"));
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
 const email_service_1 = __importDefault(require("../services/email.service"));
@@ -417,6 +416,7 @@ class UserController {
         });
         /**
          * Delete authenticated user's own account (Self-Service Account Deletion - Apple Guideline 5.1.1(v))
+         * Deletions are not immediate: a scheduled (48h) wipe request is recorded instead.
          */
         this.deleteMyAccount = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const userId = req.user._id;
@@ -424,25 +424,34 @@ class UserController {
             if (!user) {
                 throw new appError_1.default('User not found', 404);
             }
-            // If vendor, delete their associated restaurant(s)
-            if (user.role === user_model_1.UserRole.VENDOR) {
-                await restaurant_model_1.default.deleteMany({ owner: userId });
+            let deletionRequest = await accountDeletionRequest_model_1.default.findOne({
+                user: userId,
+                status: accountDeletionRequest_model_1.DeletionRequestStatus.PENDING,
+            });
+            if (!deletionRequest) {
+                deletionRequest = await accountDeletionRequest_model_1.default.create({
+                    user: userId,
+                    userName: user.name || 'User',
+                    userEmail: user.email || '',
+                    userPhone: user.phoneNumber || '',
+                    reasons: ['Account closure requested from the app'],
+                    feedback: '',
+                    scheduledWipeAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+                });
+                logger_1.default.info(`User ${userId} (${user.email || user.phoneNumber}) requested self-service account deletion. Scheduled wipe at ${deletionRequest.scheduledWipeAt.toISOString()}`);
             }
-            // If rider, clean up onboarding record
-            if (user.role === user_model_1.UserRole.RIDER) {
-                await riderOnboarding_model_1.default.deleteMany({ user: userId });
-            }
-            // Delete user account permanently
-            await user_model_1.default.findByIdAndDelete(userId);
-            logger_1.default.info(`User account ${userId} (${user.email || user.phoneNumber}) permanently deleted via self-service.`);
             res.status(200).json({
                 status: 'success',
-                message: 'Account and associated personal data deleted successfully',
+                message: 'Your account deletion request has been received and is being processed.',
+                data: {
+                    requestId: deletionRequest._id,
+                    scheduledWipeAt: deletionRequest.scheduledWipeAt,
+                },
             });
         });
         /**
          * Submit an in-app account deletion request with user survey reasons
-         * Records request for admin review and schedules permanent 24-hour wipe
+         * Records request for admin review and schedules a delayed (48h) account wipe.
          */
         this.requestAccountDeletion = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const userId = req.user._id;
@@ -454,20 +463,25 @@ class UserController {
             if (!user) {
                 throw new appError_1.default('User not found', 404);
             }
-            const scheduledWipeAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-            const deletionRequest = await accountDeletionRequest_model_1.default.create({
+            let deletionRequest = await accountDeletionRequest_model_1.default.findOne({
                 user: userId,
-                userName: user.name || 'User',
-                userEmail: user.email || '',
-                userPhone: user.phoneNumber || '',
-                reasons,
-                feedback: typeof feedback === 'string' ? feedback.trim() : '',
-                scheduledWipeAt,
+                status: accountDeletionRequest_model_1.DeletionRequestStatus.PENDING,
             });
-            logger_1.default.info(`User ${userId} (${user.email || user.phoneNumber}) requested account deletion. Scheduled wipe at ${scheduledWipeAt.toISOString()}`);
+            if (!deletionRequest) {
+                deletionRequest = await accountDeletionRequest_model_1.default.create({
+                    user: userId,
+                    userName: user.name || 'User',
+                    userEmail: user.email || '',
+                    userPhone: user.phoneNumber || '',
+                    reasons,
+                    feedback: typeof feedback === 'string' ? feedback.trim() : '',
+                    scheduledWipeAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+                });
+                logger_1.default.info(`User ${userId} (${user.email || user.phoneNumber}) requested account deletion. Scheduled wipe at ${deletionRequest.scheduledWipeAt.toISOString()}`);
+            }
             res.status(201).json({
                 status: 'success',
-                message: 'Your account deletion request has been recorded. Your account and personal data will be permanently deleted within 24 hours.',
+                message: 'Your account deletion request has been received and is being processed.',
                 data: {
                     requestId: deletionRequest._id,
                     scheduledWipeAt: deletionRequest.scheduledWipeAt,

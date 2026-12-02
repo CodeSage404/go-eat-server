@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type SellingModel = 'FOOD_MENU' | 'RETAIL_PRODUCT';
+export type CategoryKind = 'OUTLET' | 'MENU';
 
 export interface ICategory extends Document {
   name: string;
@@ -14,6 +15,7 @@ export interface ICategory extends Document {
   isGlobal?: boolean;
   isActive?: boolean;
   systemCode?: string;
+  categoryKind?: CategoryKind;
   sellingModel?: SellingModel;
   parentId?: mongoose.Types.ObjectId | null;
   isSystemPermanent?: boolean;
@@ -64,6 +66,12 @@ const categorySchema = new Schema<ICategory>(
       type: String,
       trim: true,
       uppercase: true,
+      index: true,
+    },
+    categoryKind: {
+      type: String,
+      enum: ['OUTLET', 'MENU'],
+      default: 'MENU',
       index: true,
     },
     sellingModel: {

@@ -272,4 +272,20 @@ router.put('/:id', restrictTo(UserRole.ADMIN, UserRole.VENDOR), upload.single('i
  */
 router.delete('/:id', restrictTo(UserRole.ADMIN, UserRole.VENDOR), categoryController.deleteCategory);
 
+/**
+ * @openapi
+ * /api/v1/categories/purge-presets:
+ *   post:
+ *     tags:
+ *       - Categories
+ *     summary: Remove unused preset menu categories (Admin only)
+ *     description: Deletes the menu sections/subcategories that used to ship as hardcoded presets. Rows with items, subcategories or an owning partner are kept.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Cleanup report returned.
+ */
+router.post('/purge-presets', restrictTo(UserRole.ADMIN), categoryController.purgePresetCategories);
+
 export default router;

@@ -88,6 +88,14 @@ const userSchema = new mongoose_1.Schema({
         enum: Object.values(UserStatus),
         default: UserStatus.ACTIVE,
     },
+    isDeleted: {
+        type: Boolean,
+        default: false,
+        index: true,
+    },
+    deletedAt: {
+        type: Date,
+    },
     phoneNumber: {
         type: String,
         unique: true,

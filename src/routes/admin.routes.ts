@@ -625,7 +625,16 @@ router.get('/restaurants/:id', checkPermission('restaurants.crud'), adminControl
  *       404:
  *         description: Restaurant not found
  */
-router.patch('/restaurants/:id', checkPermission('restaurants.crud'), adminController.updateRestaurantDetails);
+router.patch(
+  '/restaurants/:id',
+  checkPermission('restaurants.crud'),
+  upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+    { name: 'ownerImage', maxCount: 1 },
+  ]),
+  adminController.updateRestaurantDetails
+);
 
 /**
  * @openapi
@@ -1453,6 +1462,64 @@ router.delete('/users/:id', checkPermission('users.delete'), adminController.del
  *                         type: object
  */
 router.get('/account-deletion-requests', checkPermission('users.view'), adminController.getAccountDeletionRequests);
+
+/**
+ * @openapi
+ * /api/v1/admin/account-deletion-requests/{id}:
+ *   get:
+ *     tags:
+ *       - Admin
+ *     summary: Get a single account deletion request (includes retained user record)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Deletion request returned
+ *       404:
+ *         description: Deletion request not found
+ */
+router.get('/account-deletion-requests/:id', checkPermission('users.view'), adminController.getAccountDeletionRequest);
+
+/**
+ * @openapi
+ * /api/v1/admin/account-deletion-requests/{id}:
+ *   patch:
+ *     tags:
+ *       - Admin
+ *     summary: Update an account deletion request status
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               status:
+ *                 type: string
+ *                 enum: [pending, processing, completed, cancelled]
+ *               adminNotes:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Deletion request updated
+ *       404:
+ *         description: Deletion request not found
+ */
+router.patch('/account-deletion-requests/:id', checkPermission('users.view'), adminController.updateAccountDeletionRequestStatus);
 
 /**
  * @openapi
