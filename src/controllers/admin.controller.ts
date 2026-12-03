@@ -868,6 +868,12 @@ class AdminController {
     const filter: any = {};
     const regionFilter = this.getRegionFilter(req);
 
+    // Optional drill-down: every item filed under one category.
+    const { category } = req.query;
+    if (category && mongoose.Types.ObjectId.isValid(category as string)) {
+      filter.category = new mongoose.Types.ObjectId(category as string);
+    }
+
     if (Object.keys(regionFilter).length > 0) {
       const regionRestaurants = await Restaurant.find(regionFilter).select('_id');
       const restIds = regionRestaurants.map((r) => r._id);

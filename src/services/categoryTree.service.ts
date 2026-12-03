@@ -1,4 +1,5 @@
 import Category from '../models/category.model';
+import CategoryTombstone from '../models/categoryTombstone.model';
 import logger from '../utils/logger';
 
 /**
@@ -95,7 +96,14 @@ export const PERMANENT_CATEGORIES = [
  */
 export async function syncPermanentCategoryTree(): Promise<void> {
   try {
+    // Admins may delete an outlet type from the Categories page. Those deletions
+    // are recorded as tombstones and must survive a restart.
+    const tombstones = await CategoryTombstone.find().select('systemCode');
+    const deletedCodes = new Set(tombstones.map((t) => t.systemCode));
+
     for (const catDef of PERMANENT_CATEGORIES) {
+      if (deletedCodes.has(catDef.systemCode)) continue;
+
       const existing = await Category.findOne({
         $or: [
           { systemCode: catDef.systemCode },

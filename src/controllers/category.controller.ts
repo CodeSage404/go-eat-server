@@ -5,6 +5,8 @@ import AppError from '../utils/appError';
 import Category from '../models/category.model';
 import FoodItem from '../models/foodItem.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
+import RolePermission from '../models/role.model';
+import CategoryTombstone from '../models/categoryTombstone.model';
 import { UserRole } from '../models/user.model';
 import { resolveRequestLocation, buildCountryFilter } from '../utils/locationResolver';
 import { escapeRegex } from '../utils/security.util';
@@ -525,33 +527,17 @@ class CategoryController {
       throw new AppError('Category not found with that ID', 404);
     }
 
-    if (targetCategory.isSystemPermanent) {
-      throw new AppError(
-        'Permanent system categories cannot be deleted. You can deactivate them instead.',
-        400
-      );
-    }
-
-    // Block deletion if any items are assigned to this category
-    const itemsCount = await FoodItem.countDocuments({ category: req.params.id });
-    if (itemsCount > 0) {
-      throw new AppError(
-        `Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please deactivate or reassign them first.`,
-        400
-      );
-    }
-
-    // Block deletion if any subcategories are linked
-    const subCatsCount = await Category.countDocuments({ parentId: req.params.id });
-    if (subCatsCount > 0) {
-      throw new AppError(
-        `Category cannot be deleted because it has ${subCatsCount} child subcategories. Please reassign or delete subcategories first.`,
-        400
-      );
-    }
-
+    const isPermanent = Boolean(targetCategory.isSystemPermanent);
     const user = (req as any).user;
+
     if (user && user.role === UserRole.VENDOR) {
+      if (isPermanent) {
+        throw new AppError(
+          'Only an administrator can delete a permanent outlet category.',
+          403
+        );
+      }
+
       const vendorRest = await Restaurant.findOne({ owner: user._id });
       const vendorRestId = vendorRest?._id?.toString();
       const catRestId = targetCategory.restaurant?.toString();
@@ -562,6 +548,61 @@ class CategoryController {
           403
         );
       }
+    }
+
+    // Permanent outlet categories are deletable by the main admin, or by an
+    // admin whose assigned role carries the category management permission.
+    if (isPermanent && user && user.role === UserRole.ADMIN) {
+      const isSuperAdmin = !user.customRole || user.customRole === 'super-admin';
+      if (!isSuperAdmin) {
+        const rolePerm = await RolePermission.findOne({
+          roleName: String(user.customRole).toLowerCase(),
+        });
+        if (!rolePerm || !rolePerm.permissions.includes('restaurants.crud')) {
+          throw new AppError(
+            'You do not have permission to delete a permanent category. Ask a Super Admin for category management access.',
+            403
+          );
+        }
+      }
+    }
+
+    // Block deletion if any items are assigned to this category
+    const itemsCount = await FoodItem.countDocuments({ category: req.params.id });
+    if (itemsCount > 0) {
+      throw new AppError(
+        `Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please move or delete those items first.`,
+        400
+      );
+    }
+
+    // Subcategories are removed together with their parent, but only when they
+    // hold no items of their own.
+    const children = await Category.find({ parentId: req.params.id });
+    const blockedChildren: string[] = [];
+    for (const child of children) {
+      const childItems = await FoodItem.countDocuments({ category: child._id });
+      if (childItems > 0) blockedChildren.push(`${child.name} (${childItems} item(s))`);
+    }
+
+    if (blockedChildren.length > 0) {
+      throw new AppError(
+        `Category cannot be deleted because its subcategories still hold items: ${blockedChildren.join(', ')}. Move or delete those items first.`,
+        400
+      );
+    }
+
+    if (children.length > 0) {
+      await Category.deleteMany({ _id: { $in: children.map((c) => c._id) } });
+    }
+
+    // Remember the removal so the boot-time seeder does not recreate it.
+    if (isPermanent && targetCategory.systemCode) {
+      await CategoryTombstone.updateOne(
+        { systemCode: targetCategory.systemCode },
+        { $set: { name: targetCategory.name, deletedAt: new Date() } },
+        { upsert: true }
+      );
     }
 
     await Category.findByIdAndDelete(req.params.id);
