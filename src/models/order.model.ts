@@ -74,6 +74,8 @@ export interface IOrder extends Document {
   deliverySubsidyAmount?: number;
   isFirstBiteFreeOrder?: boolean;
   firstBiteDiscount?: number;
+  discountAmount?: number;
+  promoCode?: string;
   distanceKm?: number;
   batchGroupId?: string;
   isBatchedDelivery?: boolean;
@@ -237,6 +239,15 @@ const orderSchema = new Schema<IOrder>(
     firstBiteDiscount: {
       type: Number,
       default: 0,
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+    },
+    promoCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
     },
     distanceKm: {
       type: Number,

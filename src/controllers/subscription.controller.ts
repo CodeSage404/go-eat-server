@@ -2,8 +2,9 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { SubscriptionService } from '../services/subscription.service';
-import { OutletSubscription, SUBSCRIPTION_PLAN_CONFIGS, SubscriptionPlanTier } from '../models/subscription.model';
+import { OutletSubscription, SubscriptionPlanTier } from '../models/subscription.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
+import Setting from '../models/setting.model';
 import User from '../models/user.model';
 import bachsModule from '../services/payments/bachs.module';
 import stripeModule from '../services/payments/stripe.module';
@@ -166,7 +167,13 @@ export class SubscriptionController {
         }
       }
 
-      const plans = SUBSCRIPTION_PLAN_CONFIGS[market as 'UK' | 'NG' | 'EU'];
+      const configured = await SubscriptionService.getPlanConfigs();
+      const marketPlans = configured[market as 'UK' | 'NG' | 'EU'];
+      // Only admin-enabled tiers are offered; PAYG always remains available.
+      const plans = Object.fromEntries(
+        Object.entries(marketPlans).filter(([tier, plan]) => tier === 'payg' || plan.isActive !== false)
+      );
+
       return res.status(200).json({
         success: true,
         market,
@@ -352,10 +359,20 @@ export class SubscriptionController {
       const resolvedMarket = ['UK', 'NG', 'EU'].includes(marketStr)
         ? marketStr
         : SubscriptionService.getRestaurantMarket(restaurant);
-      const config = SUBSCRIPTION_PLAN_CONFIGS[resolvedMarket as 'UK' | 'NG' | 'EU']?.[planTier as SubscriptionPlanTier];
+      const config = await SubscriptionService.getPlanConfig(
+        resolvedMarket as 'UK' | 'NG' | 'EU',
+        planTier as SubscriptionPlanTier
+      );
 
       if (!config) {
         return res.status(400).json({ success: false, message: 'Invalid plan or market configuration' });
+      }
+
+      if (config.isActive === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'This plan is currently unavailable. Please choose another plan.',
+        });
       }
 
       // PAYG requires no upfront payment
@@ -395,15 +412,21 @@ export class SubscriptionController {
           reference
         )}&provider=${effectiveProvider}&restaurantId=${restaurantId}&planTier=${planTier}`;
 
+      const platformSetting = await Setting.findOne();
+      const ngnPerGbp = Number(platformSetting?.ngnPerGbp) || 0;
+      const ngnPerEur = Number(platformSetting?.ngnPerEur) || 0;
+
       let checkoutResult: { authorizationUrl: string; reference: string; provider: string };
 
       if (effectiveProvider === 'bachs') {
-        const bachsAmount =
-          config.currency === 'GBP'
-            ? config.monthlyFee * 2000
-            : config.currency === 'EUR'
-            ? config.monthlyFee * 1700
-            : config.monthlyFee;
+        const bachsRate = config.currency === 'GBP' ? ngnPerGbp : config.currency === 'EUR' ? ngnPerEur : 1;
+        if (config.currency !== 'NGN' && bachsRate <= 0) {
+          return res.status(400).json({
+            status: 'error',
+            message: `The ${config.currency} → NGN exchange rate is not configured. Set it in Admin → System Settings.`,
+          });
+        }
+        const bachsAmount = config.currency === 'NGN' ? config.monthlyFee : config.monthlyFee * bachsRate;
 
         const result = await bachsModule.initializePayment({
           email: userEmail,
@@ -429,9 +452,15 @@ export class SubscriptionController {
         const isUkMarket = resolvedMarket === 'UK';
         // When Stripe is forced on an NGN market subscription, convert to GBP base for checkout
         const stripeCurrency = (config.currency === 'NGN' ? 'gbp' : config.currency || 'gbp').toLowerCase();
+        if (config.currency === 'NGN' && ngnPerGbp <= 0) {
+          return res.status(400).json({
+            status: 'error',
+            message: 'The NGN → GBP exchange rate is not configured. Set it in Admin → System Settings.',
+          });
+        }
         const stripeAmount =
           config.currency === 'NGN'
-            ? Math.round((config.monthlyFee / 2000) * 100) / 100
+            ? Math.round((config.monthlyFee / ngnPerGbp) * 100) / 100
             : config.monthlyFee;
 
         const result = await stripeModule.initializePayment({
@@ -509,16 +538,21 @@ export class SubscriptionController {
           const owner = restaurant?.owner as any;
           const ownerEmail = owner?.email || restaurant?.businessEmail;
           if (ownerEmail) {
-            const config = SUBSCRIPTION_PLAN_CONFIGS[sub.market as 'UK' | 'NG' | 'EU']?.[planTier as SubscriptionPlanTier];
+            const config = await SubscriptionService.getPlanConfig(
+              sub.market as 'UK' | 'NG' | 'EU',
+              planTier as SubscriptionPlanTier
+            );
             const planDisplayNames: Record<string, string> = {
               payg: 'Pay As You Go',
               plus: 'Plus Plan',
               unlimited: 'Unlimited Capped',
             };
+            const commissionPercent = `${Math.round((config.commissionRate || 0) * 100)}%`;
+            const abovePercent = `${Math.round((config.aboveThresholdRate || 0) * 100)}%`;
             const planCommissionLabels: Record<string, string> = {
-              payg: '11% - 19% Standard Commission',
-              plus: 'Flat 5% Commission',
-              unlimited: '0% on first sales threshold (8% excess)',
+              payg: `${commissionPercent} Standard Commission`,
+              plus: `${commissionPercent} Flat Commission`,
+              unlimited: `0% up to threshold (${abovePercent} excess)`,
             };
 
             await emailService.sendSubscriptionConfirmation(ownerEmail, {
@@ -527,7 +561,7 @@ export class SubscriptionController {
               planTier: String(planTier),
               planName: planDisplayNames[String(planTier)] || String(planTier).toUpperCase(),
               amountFormatted: `${sub.currency === 'NGN' ? '₦' : sub.currency === 'GBP' ? '£' : '€'}${sub.monthlyFee?.toLocaleString()} / month`,
-              commission: planCommissionLabels[String(planTier)] || `${(config?.commissionRate || 0.05) * 100}%`,
+              commission: planCommissionLabels[String(planTier)] || commissionPercent,
               reference: String(reference),
               renewalDate: sub.nextRenewalDate ? new Date(sub.nextRenewalDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
             });
@@ -640,7 +674,13 @@ export class SubscriptionController {
       const mandateReference = `GOEAT-BACS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
       const validTier: SubscriptionPlanTier = (['plus', 'unlimited'].includes(planTier) ? planTier : 'plus') as SubscriptionPlanTier;
-      const config = SUBSCRIPTION_PLAN_CONFIGS.UK[validTier];
+      const config = await SubscriptionService.getPlanConfig('UK', validTier);
+      if (config.isActive === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'This subscription plan is currently unavailable.',
+        });
+      }
 
       const now = new Date();
       const currentCycleEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);

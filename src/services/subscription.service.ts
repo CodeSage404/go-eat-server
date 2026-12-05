@@ -1,12 +1,22 @@
 import Restaurant from '../models/restaurant.model';
+import Setting from '../models/setting.model';
 import {
   OutletSubscription,
   SUBSCRIPTION_PLAN_CONFIGS,
   SubscriptionMarket,
   SubscriptionPlanTier,
   IOutletSubscription,
+  ISubscriptionPlanConfig,
 } from '../models/subscription.model';
 import mongoose from 'mongoose';
+
+const SUBSCRIPTION_MARKETS: SubscriptionMarket[] = ['NG', 'UK', 'EU'];
+const SUBSCRIPTION_TIERS: SubscriptionPlanTier[] = ['payg', 'plus', 'unlimited'];
+
+export type SubscriptionPlanConfigMap = Record<
+  SubscriptionMarket,
+  Record<SubscriptionPlanTier, ISubscriptionPlanConfig>
+>;
 
 export interface ICommissionCalculationResult {
   planTier: SubscriptionPlanTier;
@@ -25,6 +35,47 @@ export interface ICommissionCalculationResult {
 }
 
 export class SubscriptionService {
+  /**
+   * Reads every subscription plan price, commission rate and sales cap from the
+   * admin-managed platform settings. The static configuration only acts as a
+   * bootstrap fallback for markets/tiers the admin has not saved yet, so pricing
+   * is never fixed in server code once an admin edits it.
+   */
+  public static async getPlanConfigs(): Promise<SubscriptionPlanConfigMap> {
+    const setting = await Setting.findOne();
+    const stored = Array.isArray(setting?.subscriptionPlans) ? setting.subscriptionPlans : [];
+
+    const result = {} as SubscriptionPlanConfigMap;
+    for (const market of SUBSCRIPTION_MARKETS) {
+      result[market] = {} as Record<SubscriptionPlanTier, ISubscriptionPlanConfig>;
+      for (const tier of SUBSCRIPTION_TIERS) {
+        const fallback = SUBSCRIPTION_PLAN_CONFIGS[market][tier];
+        const row: any = stored.find((plan: any) => plan.market === market && plan.tier === tier);
+        result[market][tier] = {
+          tier,
+          market,
+          currency: (row?.currency || fallback.currency) as ISubscriptionPlanConfig['currency'],
+          monthlyFee: row ? Math.max(0, Number(row.monthlyFee) || 0) : fallback.monthlyFee,
+          commissionRate: row ? Math.max(0, Number(row.commissionRate) || 0) : fallback.commissionRate,
+          foodSalesThreshold: row ? Math.max(0, Number(row.foodSalesThreshold) || 0) : fallback.foodSalesThreshold,
+          aboveThresholdRate: row ? Math.max(0, Number(row.aboveThresholdRate) || 0) : fallback.aboveThresholdRate,
+          isActive: row ? row.isActive !== false : true,
+        };
+      }
+    }
+
+    return result;
+  }
+
+  /** Resolves one admin-configured plan, falling back to the market's PAYG plan. */
+  public static async getPlanConfig(
+    market: SubscriptionMarket,
+    tier: SubscriptionPlanTier
+  ): Promise<ISubscriptionPlanConfig> {
+    const configs = await this.getPlanConfigs();
+    return configs[market]?.[tier] || configs[market]?.payg || SUBSCRIPTION_PLAN_CONFIGS[market].payg;
+  }
+
   /**
    * Resolves the restaurant's market: UK, NG, or EU
    */
@@ -56,7 +107,7 @@ export class SubscriptionService {
       const foundingExpires = restaurant.foundingPartnerOfferExpiresAt;
 
       const planTier = (restaurant.subscriptionPlan || 'payg') as SubscriptionPlanTier;
-      const planConfig = SUBSCRIPTION_PLAN_CONFIGS[market][planTier] || SUBSCRIPTION_PLAN_CONFIGS[market].payg;
+      const planConfig = await this.getPlanConfig(market, planTier);
 
       sub = await OutletSubscription.create({
         restaurantId,
@@ -74,6 +125,14 @@ export class SubscriptionService {
         isFoundingPartnerPromo: isFounding && foundingExpires ? new Date() <= foundingExpires : false,
         foundingPartnerPromoEnd: foundingExpires,
       });
+    }
+
+    // Keep the stored sales cap aligned with the admin-configured plan so a
+    // change in Admin → System Settings takes effect for existing subscribers.
+    const activePlanConfig = await this.getPlanConfig(sub.market, sub.planTier);
+    if (sub.foodSalesThreshold !== activePlanConfig.foodSalesThreshold) {
+      sub.foodSalesThreshold = activePlanConfig.foodSalesThreshold;
+      await sub.save();
     }
 
     // Check if subscription cycle needs monthly rollover
@@ -102,6 +161,7 @@ export class SubscriptionService {
     categoryCommissionRate: number = 0.15
   ): Promise<ICommissionCalculationResult> {
     const sub = await this.getOrCreateSubscription(restaurantId);
+    const planConfig = await this.getPlanConfig(sub.market, sub.planTier);
     const totalOrderAmount = foodSalesAmount + nonFoodSalesAmount;
 
     const now = new Date();
@@ -129,19 +189,20 @@ export class SubscriptionService {
       };
     }
 
-    // 2. Plus Plan: Flat 5% across eligible sales
+    // 2. Plus Plan: flat admin-configured commission across all sales
     if (sub.planTier === 'plus') {
-      const commission = totalOrderAmount * 0.05;
+      const plusRate = planConfig.commissionRate;
+      const commission = totalOrderAmount * plusRate;
       return {
         planTier: 'plus',
         isFoundingPartnerPromo: false,
         totalOrderAmount,
         eligibleFoodSales: foodSalesAmount,
         nonFoodSales: nonFoodSalesAmount,
-        foodCommissionCharged: foodSalesAmount * 0.05,
-        nonFoodCommissionCharged: nonFoodSalesAmount * 0.05,
+        foodCommissionCharged: foodSalesAmount * plusRate,
+        nonFoodCommissionCharged: nonFoodSalesAmount * plusRate,
         totalCommissionCharged: commission,
-        effectiveCommissionRate: 0.05,
+        effectiveCommissionRate: plusRate,
         cumulativeFoodSalesBefore: sub.currentCycleFoodSales,
         cumulativeFoodSalesAfter: sub.currentCycleFoodSales + foodSalesAmount,
         foodSalesThreshold: sub.foodSalesThreshold,
@@ -149,21 +210,23 @@ export class SubscriptionService {
       };
     }
 
-    // 3. Unlimited Plan: 0% on food sales up to threshold, 8% on excess
+    // 3. Unlimited Plan: 0% on food sales up to the admin-set threshold, then the
+    // admin-set above-threshold rate on the excess.
     if (sub.planTier === 'unlimited') {
-      const threshold = sub.foodSalesThreshold;
+      const threshold = planConfig.foodSalesThreshold;
+      const aboveRate = planConfig.aboveThresholdRate;
       const prevSales = sub.currentCycleFoodSales;
       const newTotalSales = prevSales + foodSalesAmount;
 
       let foodCommission = 0;
 
       if (prevSales >= threshold) {
-        // Entire food order is already above threshold: 8% on everything
-        foodCommission = foodSalesAmount * 0.08;
+        // Entire food order is already above threshold
+        foodCommission = foodSalesAmount * aboveRate;
       } else if (newTotalSales > threshold) {
-        // Straddles threshold: portion up to threshold is 0%, remainder is 8%
+        // Straddles threshold: portion up to threshold is 0%, remainder is charged
         const abovePortion = newTotalSales - threshold;
-        foodCommission = abovePortion * 0.08;
+        foodCommission = abovePortion * aboveRate;
       } else {
         // Completely within 0% cap
         foodCommission = 0;
@@ -192,18 +255,19 @@ export class SubscriptionService {
       };
     }
 
-    // 4. Pay As You Go (Default): Standard category rate (11%–19%, default 15%)
-    const commission = totalOrderAmount * categoryCommissionRate;
+    // 4. Pay As You Go (Default): category rate, or the admin-configured PAYG rate
+    const paygRate = categoryCommissionRate > 0 ? categoryCommissionRate : planConfig.commissionRate;
+    const commission = totalOrderAmount * paygRate;
     return {
       planTier: 'payg',
       isFoundingPartnerPromo: false,
       totalOrderAmount,
       eligibleFoodSales: foodSalesAmount,
       nonFoodSales: nonFoodSalesAmount,
-      foodCommissionCharged: foodSalesAmount * categoryCommissionRate,
-      nonFoodCommissionCharged: nonFoodSalesAmount * categoryCommissionRate,
-      totalCommissionCharged: commission,
-      effectiveCommissionRate: categoryCommissionRate,
+              foodCommissionCharged: foodSalesAmount * paygRate,
+        nonFoodCommissionCharged: nonFoodSalesAmount * paygRate,
+        totalCommissionCharged: commission,
+        effectiveCommissionRate: paygRate,
       cumulativeFoodSalesBefore: sub.currentCycleFoodSales,
       cumulativeFoodSalesAfter: sub.currentCycleFoodSales + foodSalesAmount,
       foodSalesThreshold: 0,
@@ -241,7 +305,7 @@ export class SubscriptionService {
     processorSubscriptionId?: string
   ): Promise<IOutletSubscription> {
     const sub = await this.getOrCreateSubscription(restaurantId);
-    const config = SUBSCRIPTION_PLAN_CONFIGS[sub.market][targetTier];
+    const config = await this.getPlanConfig(sub.market, targetTier);
 
     sub.planTier = targetTier;
     sub.monthlyFee = config.monthlyFee;

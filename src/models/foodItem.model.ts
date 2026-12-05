@@ -35,6 +35,8 @@ export interface IFoodItem extends Document {
   category: mongoose.Types.ObjectId;
   restaurant: mongoose.Types.ObjectId;
   isAvailable: boolean;
+  isListed?: boolean;
+  listingHiddenReason?: 'seller' | 'allowance' | null;
   isVegetarian: boolean;
   isVegan: boolean;
   isSpicy: boolean;
@@ -108,6 +110,16 @@ const foodItemSchema = new Schema<IFoodItem>(
     isAvailable: {
       type: Boolean,
       default: true,
+    },
+    isListed: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
+    listingHiddenReason: {
+      type: String,
+      enum: ['seller', 'allowance', null],
+      default: null,
     },
     isVegetarian: {
       type: Boolean,

@@ -33,7 +33,7 @@ class SettlementService {
     const outletNetSettlement = Math.max(0, Math.round((grossAmount - commissionAmount) * 100) / 100);
     const courierEarnings = (order.courierEarnings && order.courierEarnings > 0)
       ? order.courierEarnings
-      : ((order.deliveryFee || 0) + (order.tipAmount || 0) || 500);
+      : ((order.deliveryFee || 0) + (order.tipAmount || 0));
 
     return {
       grossAmount,

@@ -8,6 +8,7 @@ import User, { UserRole, UserStatus } from '../models/user.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import Order, { OrderStatus } from '../models/order.model';
 import Transaction from '../models/transaction.model';
+import Wallet from '../models/wallet.model';
 import FoodItem from '../models/foodItem.model';
 import AuditLog from '../models/auditLog.model';
 import SystemLog from '../models/systemLog.model';
@@ -1108,7 +1109,10 @@ class AdminController {
     if (Object.keys(regionFilter).length > 0) {
       const regionUsers = await User.find(regionFilter).select('_id');
       const userIds = regionUsers.map((u) => u._id);
-      filter.user = { $in: userIds };
+      // Transactions are linked to a wallet, not directly to a user. Filtering on a
+      // non-existent `user` field silently returned zero rows for any region-scoped admin.
+      const regionWallets = await Wallet.find({ user: { $in: userIds } }).select('_id');
+      filter.wallet = { $in: regionWallets.map((w) => w._id) };
     }
 
     const transactions = await Transaction.find(filter)
@@ -1920,6 +1924,9 @@ class AdminController {
     const allowed = [
       'appName', 'supportEmail', 'commissionRate', 'maxDeliveryDistance',
       'maintenanceMode', 'enableNotifications', 'minOrderAmount',
+      'ngnPerGbp', 'ngnPerEur', 'ngnPerUsd',
+      'listingLimitPayg', 'listingLimitPlus', 'listingLimitUnlimited', 'foundingPartnerDefaultMonths',
+      'subscriptionPlans',
       'deliveryBaseFee', 'deliveryFeePerKm', 'deliveryFeeCalculationMode', 'fixedDeliveryFee',
       'serviceFee', 'smallOrderFee',
       'smallOrderFeeThreshold', 'batchPickupThresholdKm', 'multiOutletExtraStopFee',

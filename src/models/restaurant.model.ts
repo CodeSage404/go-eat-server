@@ -144,6 +144,18 @@ export interface IRestaurant extends Document {
   cycleEndDate?: Date;
   isFoundingPartner?: boolean;
   foundingPartnerOfferExpiresAt?: Date;
+  foundingPartnerStartedAt?: Date;
+  foundingPartnerHistory?: Array<{
+    action: 'activated' | 'extended' | 'ended' | 'expired';
+    at: Date;
+    by?: mongoose.Types.ObjectId;
+    byName?: string;
+    days?: number;
+    months?: number;
+    previousExpiry?: Date;
+    newExpiry?: Date;
+    note?: string;
+  }>;
   autoAcceptOrders: boolean;
   orderAlerts: boolean;
   specialDays?: {
@@ -528,6 +540,26 @@ const restaurantSchema = new Schema<IRestaurant>(
     foundingPartnerOfferExpiresAt: {
       type: Date,
     },
+    foundingPartnerStartedAt: {
+      type: Date,
+    },
+    foundingPartnerHistory: [
+      {
+        action: {
+          type: String,
+          enum: ['activated', 'extended', 'ended', 'expired'],
+          required: true,
+        },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: 'User' },
+        byName: { type: String },
+        days: { type: Number },
+        months: { type: Number },
+        previousExpiry: { type: Date },
+        newExpiry: { type: Date },
+        note: { type: String },
+      },
+    ],
     autoAcceptOrders: {
       type: Boolean,
       default: false,

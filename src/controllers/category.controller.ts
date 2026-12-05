@@ -567,30 +567,24 @@ class CategoryController {
       }
     }
 
-    // Block deletion if any items are assigned to this category
-    const itemsCount = await FoodItem.countDocuments({ category: req.params.id });
-    if (itemsCount > 0) {
-      throw new AppError(
-        `Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please move or delete those items first.`,
-        400
-      );
+    // Admins may delete a category no matter what it holds: its items and its
+    // subcategories (with their items) are removed together with it.
+    const isVendor = user?.role === UserRole.VENDOR;
+    const children = await Category.find({ parentId: req.params.id }).select('_id name');
+    const categoryIds = [targetCategory._id, ...children.map((c) => c._id)];
+
+    // Vendors keep the safety rail: they must clear their own items first.
+    if (isVendor) {
+      const itemsCount = await FoodItem.countDocuments({ category: { $in: categoryIds } });
+      if (itemsCount > 0) {
+        throw new AppError(
+          `Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please move or delete those items first.`,
+          400
+        );
+      }
     }
 
-    // Subcategories are removed together with their parent, but only when they
-    // hold no items of their own.
-    const children = await Category.find({ parentId: req.params.id });
-    const blockedChildren: string[] = [];
-    for (const child of children) {
-      const childItems = await FoodItem.countDocuments({ category: child._id });
-      if (childItems > 0) blockedChildren.push(`${child.name} (${childItems} item(s))`);
-    }
-
-    if (blockedChildren.length > 0) {
-      throw new AppError(
-        `Category cannot be deleted because its subcategories still hold items: ${blockedChildren.join(', ')}. Move or delete those items first.`,
-        400
-      );
-    }
+    await FoodItem.deleteMany({ category: { $in: categoryIds } });
 
     if (children.length > 0) {
       await Category.deleteMany({ _id: { $in: children.map((c) => c._id) } });
@@ -607,9 +601,10 @@ class CategoryController {
 
     await Category.findByIdAndDelete(req.params.id);
 
-    res.status(204).json({
+    res.status(200).json({
       status: 'success',
-      data: null,
+      message: 'Category deleted successfully.',
+      data: { deletedSubcategories: children.length },
     });
   });
 

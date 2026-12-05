@@ -178,28 +178,29 @@ export class PaymentService {
         stripeCurrency = String(order.currency).toLowerCase();
       }
 
-      // Rates consistent with platform conversion: NGN per 1 unit of foreign currency
-      const EXCHANGE_RATES_FROM_NGN: Record<string, number> = {
-        gbp: 2000,
-        eur: 1700,
-        usd: 1550,
-        cad: 1150,
+      // Conversion rates are configured by the admin (NGN per 1 unit of foreign currency).
+      // There are no hardcoded fallback rates: an unconfigured conversion is a hard error
+      // rather than a silently wrong charge.
+      const adminRates: Record<string, number> = {
+        gbp: Number(setting?.ngnPerGbp) || 0,
+        eur: Number(setting?.ngnPerEur) || 0,
+        usd: Number(setting?.ngnPerUsd) || 0,
       };
 
       let finalStripeAmount = amount;
       const orderCurrency = String(order.currency || 'NGN').toUpperCase();
       const targetCurrency = stripeCurrency.toLowerCase();
 
-      // If the order amounts are in NGN, but Stripe is charging in GBP/EUR/USD, convert to foreign currency
-      if (orderCurrency === 'NGN' && EXCHANGE_RATES_FROM_NGN[targetCurrency]) {
-        const rate = EXCHANGE_RATES_FROM_NGN[targetCurrency];
+      if (orderCurrency !== targetCurrency.toUpperCase()) {
+        const rate = adminRates[targetCurrency];
+        if (!rate || rate <= 0) {
+          throw new AppError(
+            `Currency conversion from ${orderCurrency} to ${targetCurrency.toUpperCase()} is not configured. Set the exchange rate in Admin → System Settings.`,
+            400
+          );
+        }
         finalStripeAmount = Math.round((amount / rate) * 100) / 100;
-        logger.info(`Stripe payment conversion applied: ${amount} NGN -> ${finalStripeAmount} ${targetCurrency.toUpperCase()} (rate: ${rate})`);
-      } else if (targetCurrency === 'gbp' && finalStripeAmount > 1000 && orderCurrency !== 'GBP') {
-        // Safety guard: If an order total is > 1,000 on a GBP Stripe checkout and not explicitly tagged GBP,
-        // it is an unflagged NGN amount that slipped through
-        finalStripeAmount = Math.round((amount / 2000) * 100) / 100;
-        logger.warn(`Stripe payment safety cap applied: ${amount} converted to ${finalStripeAmount} GBP`);
+        logger.info(`Stripe payment conversion applied: ${amount} ${orderCurrency} -> ${finalStripeAmount} ${targetCurrency.toUpperCase()} (admin rate: ${rate})`);
       }
 
       const result = await stripeModule.initializePayment({

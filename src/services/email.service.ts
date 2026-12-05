@@ -560,6 +560,93 @@ class EmailService {
   }
 
   /**
+   * Sends a Founding Partners Programme update (activated, extended, ended, expired)
+   */
+  public async sendFoundingPartnerProgrammeUpdate(
+    email: string,
+    data: {
+      partnerName: string;
+      restaurantName: string;
+      event: 'activated' | 'extended' | 'ended' | 'expired' | 'expiring_soon';
+      expiresAt?: string;
+      remainingDays?: number;
+      hiddenListings?: number;
+      planName?: string;
+      note?: string;
+    }
+  ): Promise<void> {
+    const titles: Record<string, string> = {
+      activated: 'You are a GoEatOne Founding Partner 🎉',
+      extended: 'Your Founding Partners Programme has been extended',
+      expiring_soon: 'Your Founding Partners Programme is ending soon',
+      expired: 'Your Founding Partners Programme has ended',
+      ended: 'Your Founding Partners Programme has ended',
+    };
+
+    const bodies: Record<string, string> = {
+      activated:
+        'Your outlet is now enrolled in the Founding Partners Programme. You have unlimited product listings, premium placement and 0% marketplace commission for the duration of the programme.',
+      extended:
+        'Good news — your Founding Partners Programme has been extended. Your 0% commission and unlimited listings remain active for the new period below.',
+      expiring_soon:
+        'Your Founding Partners Programme is coming to an end. When it expires, your outlet moves to the Business Free plan and any listings above that plan\'s allowance will be hidden (never deleted). You can review and manage visibility from your partner dashboard.',
+      expired:
+        'Your Founding Partners Programme has ended and your outlet is now on the Business Free plan. Commission and listing allowances now follow that plan.',
+      ended:
+        'The Founding Partners Programme has been ended for your outlet. Commission and listing allowances now follow your Business Free plan.',
+    };
+
+    const detailRows = [
+      `<p style="font-size: 13px; margin: 4px 0;"><strong>Outlet:</strong> ${data.restaurantName}</p>`,
+      data.expiresAt
+        ? `<p style="font-size: 13px; margin: 4px 0;"><strong>Programme date:</strong> ${data.expiresAt}</p>`
+        : '',
+      typeof data.remainingDays === 'number'
+        ? `<p style="font-size: 13px; margin: 4px 0;"><strong>Days remaining:</strong> ${data.remainingDays}</p>`
+        : '',
+      data.planName
+        ? `<p style="font-size: 13px; margin: 4px 0;"><strong>Plan:</strong> ${data.planName}</p>`
+        : '',
+      data.hiddenListings
+        ? `<p style="font-size: 13px; margin: 4px 0;"><strong>Listings hidden by allowance:</strong> ${data.hiddenListings}</p>`
+        : '',
+      data.note ? `<p style="font-size: 13px; margin: 4px 0;"><strong>Note:</strong> ${data.note}</p>` : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
+    const htmlContent = `
+      <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #E5E7EB; border-radius: 12px; overflow: hidden;">
+        <div style="background: #0F3725; padding: 24px; text-align: center;">
+          <h1 style="color: #ffffff; font-size: 20px; margin: 0;">GoEatOne</h1>
+        </div>
+        <div style="padding: 24px; color: #111827;">
+          <h2 style="font-size: 18px; margin: 0 0 12px;">${titles[data.event] || 'Founding Partners Programme update'}</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #374151;">Hi ${data.partnerName || 'Partner'},</p>
+          <p style="font-size: 14px; line-height: 1.6; color: #374151;">${bodies[data.event] || ''}</p>
+          <div style="background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 10px; padding: 16px; margin: 16px 0;">
+            ${detailRows}
+          </div>
+          <p style="font-size: 14px; line-height: 1.6; color: #374151;">You can review your plan, listing allowance and product visibility at any time from your partner dashboard.</p>
+          <p style="font-size: 12px; color: #9CA3AF; text-align: center; margin-top: 24px;">© ${new Date().getFullYear()} GoEatOne. All rights reserved.</p>
+        </div>
+      </div>
+    `;
+
+    try {
+      await this.sendEmail(
+        email,
+        titles[data.event] || 'Founding Partners Programme update',
+        htmlContent,
+        'partners'
+      );
+      logger.info(`📧 Founding partner programme (${data.event}) email dispatched to ${email}`);
+    } catch (err: any) {
+      logger.error(`Founding partner programme email failed to ${email}:`, err?.message || err);
+    }
+  }
+
+  /**
    * Sends advance notification of UK Bacs Direct Debit instruction submission to merchant
    */
   public async sendBacsMandateNotice(

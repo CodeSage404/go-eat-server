@@ -39,6 +39,8 @@ export interface ISubscriptionPlanConfig {
   commissionRate: number; // For Plus: 0.05 (5%). For PAYG: default 0.15 (15%). For Unlimited: 0.00 up to cap, 0.08 above
   foodSalesThreshold: number; // UK: 2000, NG: 500000, EU: 2000. 0 for payg/plus
   aboveThresholdRate: number; // 0.08 for unlimited
+  /** Admin-controlled availability. Inactive tiers are not sold. */
+  isActive?: boolean;
 }
 
 export const SUBSCRIPTION_PLAN_CONFIGS: Record<SubscriptionMarket, Record<SubscriptionPlanTier, ISubscriptionPlanConfig>> = {

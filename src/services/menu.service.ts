@@ -26,7 +26,7 @@ class MenuService {
   }
 
   async getFoodItemsByCategory(categoryId: string): Promise<IFoodItem[]> {
-    return await FoodItem.find({ category: categoryId, isAvailable: true });
+    return await FoodItem.find({ category: categoryId, isAvailable: true, isListed: { $ne: false } });
   }
 
   async getFullMenu(restaurantId: string): Promise<any[]> {

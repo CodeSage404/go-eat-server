@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import adminController from '../controllers/admin.controller';
+import foundingPartnerController from '../controllers/foundingPartner.controller';
 import promoBannerController from '../controllers/promoBanner.controller';
 import { upload } from '../utils/upload';
 import { protect, restrictTo, checkPermission } from '../middleware/auth.middleware';
@@ -1758,5 +1759,35 @@ router.get('/settings', checkPermission(), adminController.getSettings);
  *         description: Settings updated
  */
 router.patch('/settings', checkPermission(), adminController.updateSettings);
+
+// Founding Partners Programme controls
+router.get(
+  '/restaurants/:id/founding-partner',
+  protect,
+  restrictTo(UserRole.ADMIN),
+  checkPermission('restaurants.crud'),
+  foundingPartnerController.getStatus
+);
+router.post(
+  '/restaurants/:id/founding-partner/activate',
+  protect,
+  restrictTo(UserRole.ADMIN),
+  checkPermission('restaurants.crud'),
+  foundingPartnerController.activate
+);
+router.post(
+  '/restaurants/:id/founding-partner/extend',
+  protect,
+  restrictTo(UserRole.ADMIN),
+  checkPermission('restaurants.crud'),
+  foundingPartnerController.extend
+);
+router.post(
+  '/restaurants/:id/founding-partner/end',
+  protect,
+  restrictTo(UserRole.ADMIN),
+  checkPermission('restaurants.crud'),
+  foundingPartnerController.end
+);
 
 export default router;

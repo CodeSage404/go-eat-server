@@ -30,6 +30,7 @@ import uploadRoutes from './routes/upload.routes';
 import { uploadDir } from './utils/upload';
 import walletRoutes from './routes/wallet.routes';
 import adminRoutes from './routes/admin.routes';
+import foundingPartnerRoutes from './routes/foundingPartner.routes';
 import locationRoutes from './routes/location.routes';
 import categoryRoutes from './routes/category.routes';
 import foodItemRoutes from './routes/food-item.routes';
@@ -52,6 +53,7 @@ import securityReportRoutes from './routes/securityReport.routes';
 import catalogImportRoutes from './routes/catalogImport.routes';
 import legalDocumentRoutes from './routes/legalDocument.routes';
 import activityService from './services/activity.service';
+import foundingPartnerService from './services/foundingPartner.service';
 import marketingService from './services/marketing.service';
 import accountDeletionService from './services/accountDeletion.service';
 import { startKeepAlivePing } from './utils/keepAlive';
@@ -71,6 +73,8 @@ class App {
     this.server = http.createServer(this.app);
 
     const defaultAllowedOrigins = [
+      // Apple posts the Sign in with Apple callback (response_mode=form_post) from this origin
+      'https://appleid.apple.com',
       'https://goeatone.com',
       'https://www.goeatone.com',
       'https://api.goeatone.com',
@@ -92,6 +96,11 @@ class App {
     const isOriginAllowed = (origin: string | undefined): boolean => {
       // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
       if (!origin) return true;
+      // Sign in with Apple posts its form_post callback from appleid.apple.com.
+      // Always allow it, even when ALLOWED_ORIGINS overrides the defaults.
+      if (origin === 'https://appleid.apple.com') {
+        return true;
+      }
       if (allowedOrigins.includes(origin)) {
         return true;
       }
@@ -130,6 +139,7 @@ class App {
     this.sockets();
     this.handleErrors();
     activityService.startInactivityCron();
+    foundingPartnerService.startExpiryCron();
     marketingService.startCampaignCron();
     accountDeletionService.startDeletionCron();
   }
@@ -257,6 +267,7 @@ class App {
     this.app.use('/api/v1/upload', uploadRoutes);
     this.app.use('/api/v1/wallets', walletRoutes);
     this.app.use('/api/v1/admin', adminRoutes);
+    this.app.use('/api/v1/founding-partner', foundingPartnerRoutes);
     this.app.use('/api/v1/location', locationRoutes);
     this.app.use('/api/v1/categories', categoryRoutes);
     this.app.use('/api/v1/food-items', foodItemRoutes);
