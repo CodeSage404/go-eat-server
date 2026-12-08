@@ -157,8 +157,11 @@ export class SubscriptionController {
    */
   public static async getPlans(req: Request, res: Response) {
     try {
-      const { restaurantId } = req.query;
-      let market = 'NG';
+      const { restaurantId, market: marketQuery } = req.query;
+      const requestedMarket = String(marketQuery || '').toUpperCase();
+      let market: 'NG' | 'UK' | 'EU' = ['NG', 'UK', 'EU'].includes(requestedMarket)
+        ? (requestedMarket as 'NG' | 'UK' | 'EU')
+        : 'NG';
 
       if (restaurantId) {
         const restaurant = await Restaurant.findById(restaurantId);

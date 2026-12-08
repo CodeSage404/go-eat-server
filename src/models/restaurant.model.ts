@@ -145,6 +145,7 @@ export interface IRestaurant extends Document {
   isFoundingPartner?: boolean;
   foundingPartnerOfferExpiresAt?: Date;
   foundingPartnerStartedAt?: Date;
+  foundingPartnerExpiryNoticeSentAt?: Date;
   foundingPartnerHistory?: Array<{
     action: 'activated' | 'extended' | 'ended' | 'expired';
     at: Date;
@@ -541,6 +542,9 @@ const restaurantSchema = new Schema<IRestaurant>(
       type: Date,
     },
     foundingPartnerStartedAt: {
+      type: Date,
+    },
+    foundingPartnerExpiryNoticeSentAt: {
       type: Date,
     },
     foundingPartnerHistory: [

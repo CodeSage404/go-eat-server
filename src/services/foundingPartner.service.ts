@@ -99,7 +99,7 @@ class FoundingPartnerService {
   /** Emails and in-app notifications the partner about programme changes. */
   private async notifyPartner(
     restaurant: any,
-    event: 'activated' | 'extended' | 'ended' | 'expired',
+    event: 'activated' | 'extended' | 'ended' | 'expired' | 'expiring_soon',
     extra?: { note?: string; hiddenListings?: number }
   ) {
     try {
@@ -112,12 +112,14 @@ class FoundingPartnerService {
         extended: 'Founding Partners Programme extended',
         ended: 'Founding Partners Programme ended',
         expired: 'Founding Partners Programme expired',
+        expiring_soon: 'Founding Partners Programme ending soon ⏳',
       };
       const messages: Record<string, string> = {
         activated: `Congratulations! ${restaurant?.name || 'Your outlet'} is now a Founding Partner with 0% commission and unlimited listings.`,
         extended: `Your Founding Partners Programme now runs until ${status.expiresAt ? new Date(status.expiresAt).toLocaleDateString() : 'the new expiry date'}.`,
         ended: `The programme has been ended for ${restaurant?.name || 'your outlet'}. Your listing allowance now follows your plan.`,
         expired: `The programme has ended. ${extra?.hiddenListings ? `${extra.hiddenListings} listing(s) above your plan allowance are now hidden (not deleted).` : 'Your listing allowance now follows your plan.'}`,
+        expiring_soon: `Your programme ends in ${status.remainingDays} day(s). Review your listings before your plan allowance applies.`,
       };
 
       if (recipient) {
@@ -178,6 +180,7 @@ class FoundingPartnerService {
     restaurant.isFoundingPartner = true;
     restaurant.foundingPartnerStartedAt = now;
     restaurant.foundingPartnerOfferExpiresAt = expiry;
+    restaurant.foundingPartnerExpiryNoticeSentAt = undefined;
     restaurant.foundingPartnerHistory = [
       ...(restaurant.foundingPartnerHistory || []),
       {
@@ -230,6 +233,7 @@ class FoundingPartnerService {
     restaurant.isFoundingPartner = true;
     if (!restaurant.foundingPartnerStartedAt) restaurant.foundingPartnerStartedAt = now;
     restaurant.foundingPartnerOfferExpiresAt = newExpiry;
+    restaurant.foundingPartnerExpiryNoticeSentAt = undefined;
     restaurant.foundingPartnerHistory = [
       ...(restaurant.foundingPartnerHistory || []),
       {
@@ -399,6 +403,33 @@ class FoundingPartnerService {
   }
 
   /**
+   * Warns partners whose programme expires within 7 days. Sends once per term;
+   * an extension clears the flag so the next term can warn again.
+   */
+  public async sendExpiryWarnings(): Promise<number> {
+    const now = new Date();
+    const warningWindowEnd = new Date(now.getTime() + 7 * DAY_MS);
+
+    const due = await Restaurant.find({
+      isFoundingPartner: true,
+      foundingPartnerOfferExpiresAt: { $gt: now, $lte: warningWindowEnd },
+      foundingPartnerExpiryNoticeSentAt: { $exists: false },
+    }).populate('owner', 'name email');
+
+    for (const restaurant of due) {
+      try {
+        await this.notifyPartner(restaurant, 'expiring_soon');
+        restaurant.foundingPartnerExpiryNoticeSentAt = now;
+        await restaurant.save();
+      } catch (err: any) {
+        logger.error(`Failed to send expiry warning for ${restaurant._id}:`, err?.message || err);
+      }
+    }
+
+    return due.length;
+  }
+
+  /**
    * Downgrades every programme that has passed its expiry date and applies the
    * resulting listing allowance. Safe to run repeatedly.
    */
@@ -448,6 +479,7 @@ class FoundingPartnerService {
   public startExpiryCron(): void {
     const run = async () => {
       try {
+        await this.sendExpiryWarnings();
         await this.expireDueProgrammes();
       } catch (err: any) {
         logger.error('Founding Partners expiry sweep failed:', err?.message || err);
