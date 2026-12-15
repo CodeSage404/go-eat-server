@@ -52,6 +52,7 @@ import subscriptionRoutes from './routes/subscription.routes';
 import securityReportRoutes from './routes/securityReport.routes';
 import catalogImportRoutes from './routes/catalogImport.routes';
 import legalDocumentRoutes from './routes/legalDocument.routes';
+import stuartRoutes from './routes/stuart.routes';
 import activityService from './services/activity.service';
 import foundingPartnerService from './services/foundingPartner.service';
 import marketingService from './services/marketing.service';
@@ -289,6 +290,7 @@ class App {
     this.app.use('/api/v1/security', securityReportRoutes);
     this.app.use('/api/v1/catalog', catalogImportRoutes);
     this.app.use('/api/v1/legal-documents', legalDocumentRoutes);
+    this.app.use('/api/v1/stuart', stuartRoutes);
 
     // Documentation Routes
     this.app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

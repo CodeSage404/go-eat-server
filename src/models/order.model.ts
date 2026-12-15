@@ -106,6 +106,20 @@ export interface IOrder extends Document {
   estimatedDeliveryTime?: Date;
   deliveredAt?: Date;
   deliveryMode?: string;
+  deliveryProvider?: 'goeat' | 'stuart';
+  stuartJobId?: string;
+  stuartDeliveryId?: string;
+  stuartTrackingUrl?: string;
+  stuartStatus?: string;
+  stuartPrice?: {
+    amount?: number;
+    amountWithTax?: number;
+    currency?: string;
+  };
+  stuartDispatchedAt?: Date;
+  stuartError?: string;
+  stuartDispatchLockedAt?: Date;
+  riderDispatchLockedAt?: Date;
   deliveryTime?: string;
   deliveryNotes?: string;
   deliveryInstructions?: string;
@@ -325,6 +339,42 @@ const orderSchema = new Schema<IOrder>(
     deliveryMode: {
       type: String,
       default: 'Standard',
+    },
+    deliveryProvider: {
+      type: String,
+      enum: ['goeat', 'stuart'],
+      default: 'goeat',
+    },
+    stuartJobId: {
+      type: String,
+      index: true,
+    },
+    stuartDeliveryId: {
+      type: String,
+      index: true,
+    },
+    stuartTrackingUrl: {
+      type: String,
+    },
+    stuartStatus: {
+      type: String,
+    },
+    stuartPrice: {
+      amount: { type: Number },
+      amountWithTax: { type: Number },
+      currency: { type: String },
+    },
+    stuartDispatchedAt: {
+      type: Date,
+    },
+    stuartError: {
+      type: String,
+    },
+    stuartDispatchLockedAt: {
+      type: Date,
+    },
+    riderDispatchLockedAt: {
+      type: Date,
     },
     deliveryTime: {
       type: String,

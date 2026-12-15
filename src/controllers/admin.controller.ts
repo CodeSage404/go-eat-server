@@ -1913,9 +1913,37 @@ class AdminController {
 
     res.status(200).json({
       status: 'success',
-      data: { settings }
+      data: { settings: this.sanitizeSettingsForAdmin(settings) }
     });
   });
+
+  /**
+   * Server-side secret fields. They are write-only from the admin dashboard:
+   * never send them back to the browser. A blank value on save keeps the saved secret.
+   */
+  private static readonly SETTINGS_SECRET_KEYS = [
+    'bachsApiKey',
+    'bachsSecretKey',
+    'bachsWebhookSecret',
+    'stripeSecretKey',
+    'stripeWebhookSecret',
+    'monnifyApiKey',
+    'monnifySecretKey',
+  ];
+
+  /**
+   * Secrets are write-only from the admin dashboard: never send them back to the browser.
+   * The "...Set" flags let the dashboard show that a value is saved.
+   */
+  private sanitizeSettingsForAdmin(settings: any) {
+    const obj = typeof settings?.toObject === 'function' ? settings.toObject() : { ...(settings || {}) };
+    const flags: Record<string, boolean> = {};
+    for (const key of AdminController.SETTINGS_SECRET_KEYS) {
+      flags[`${key}Set`] = Boolean(obj[key]);
+      delete obj[key];
+    }
+    return { ...obj, ...flags };
+  }
 
   /**
    * Update platform settings (upserts singleton)
@@ -1931,7 +1959,9 @@ class AdminController {
       'serviceFee', 'smallOrderFee',
       'smallOrderFeeThreshold', 'batchPickupThresholdKm', 'multiOutletExtraStopFee',
       'riderBasePayout', 'riderPerKmPayout', 'riderPayoutSchedule', 'riderPayoutDayOfWeek', 'defaultPaymentProvider',
-      'enablePaystack', 'enableFlutterwave', 'enableStripe', 'enableMonnify', 'forceGlobalPaymentProvider', 'forceSubscriptionPaymentProvider',
+      'enableBachs', 'enablePaystack', 'enableFlutterwave', 'enableStripe', 'enableMonnify', 'forceGlobalPaymentProvider', 'forceSubscriptionPaymentProvider',
+      'bachsApiKey', 'bachsSecretKey', 'bachsWebhookSecret', 'bachsMode',
+      'stripePublicKey', 'stripeSecretKey', 'stripeWebhookSecret', 'stripeMode',
       'monnifyApiKey', 'monnifySecretKey', 'monnifyContractCode', 'monnifyWalletAccountNumber', 'monnifyMode',
       'countryPaymentProviders',
       'defaultBankVerificationProvider', 'enableBankVerificationPaystack',
@@ -1941,12 +1971,17 @@ class AdminController {
       'firstBiteIsTotallyFree', 'firstBiteMaxFreeAmount',
       'enableFreeDeliveryTiers', 'freeDeliveryTiers',
       'enableExpressDelivery', 'expressDeliverySurcharge',
-      'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch'
+      'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
+      'enableStuartDelivery', 'stuartMode'
     ];
 
+    const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;
     const update: any = {};
     allowed.forEach(key => {
-      if (req.body[key] !== undefined) update[key] = req.body[key];
+      if (req.body[key] === undefined) return;
+      // A blank secret field means "keep the saved secret"
+      if (writeOnlySecrets.includes(key) && String(req.body[key]).trim() === '') return;
+      update[key] = req.body[key];
     });
 
     const settings = await Setting.findOneAndUpdate(
@@ -1958,7 +1993,7 @@ class AdminController {
     res.status(200).json({
       status: 'success',
       message: 'Platform settings updated successfully',
-      data: { settings }
+      data: { settings: this.sanitizeSettingsForAdmin(settings) }
     });
   });
   /**

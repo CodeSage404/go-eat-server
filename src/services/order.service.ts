@@ -15,10 +15,14 @@ import emailService from './email.service';
 import logger from '../utils/logger';
 import { NotificationType } from '../models/userNotification.model';
 import mapsService from './maps.service';
+import stuartService from './stuart.service';
 import AppError from '../utils/appError';
 import Wallet from '../models/wallet.model';
 import Transaction, { TransactionType, TransactionStatus } from '../models/transaction.model';
 import { APP_CONSTANTS, SOCKET_EVENTS } from '../types/constants';
+
+const STUART_DISPATCH_LOCK_MS = 5 * 60 * 1000;
+const RIDER_DISPATCH_LOCK_MS = 2 * 60 * 1000;
 
 class OrderService {
   /**
@@ -525,6 +529,36 @@ class OrderService {
     }
     await order.save();
 
+    // If this is a Stuart delivery and the order is cancelled, cancel the Stuart job too
+    const cancellationStatuses = [
+      OrderStatus.CANCELLED,
+      OrderStatus.CANCELLED_BY_CUSTOMER,
+      OrderStatus.CANCELLED_BY_OUTLET,
+      OrderStatus.CANCELLED_BY_GOEAT,
+      OrderStatus.REJECTED,
+    ];
+    if (
+      cancellationStatuses.includes(status) &&
+      order.deliveryProvider === 'stuart' &&
+      order.stuartJobId &&
+      !['delivered', 'cancelled', 'canceled', 'expired'].includes(String(order.stuartStatus || '').toLowerCase())
+    ) {
+      const reasonKey =
+        role === 'customer'
+          ? 'customer_cancellation_requested'
+          : role === 'vendor'
+          ? 'no_supply'
+          : 'other';
+      stuartService
+        .cancelJob(order.stuartJobId, reasonKey, cancelReason || 'Order cancelled on GoEatOne')
+        .then(() => logger.info(`Stuart job ${order.stuartJobId} cancelled for order #${order._id}`))
+        .catch((err: any) =>
+          logger.error(
+            `Failed to cancel Stuart job ${order.stuartJobId} for order #${order._id}: ${err?.response?.data?.message || err.message}`
+          )
+        );
+    }
+
     // Extract IDs safely from potentially populated fields
     const customerId = (order.customer as any)?._id
       ? (order.customer as any)._id.toString()
@@ -553,6 +587,7 @@ class OrderService {
     const customerMessages: Record<string, string> = {
       [OrderStatus.ACCEPTED]: `Your order #${shortId} from ${outletName} has been accepted and is being prepared.`,
       [OrderStatus.PREPARING]: `Your meal for order #${shortId} is currently being prepared at ${outletName} (Est. ~${prepTimeText}).`,
+      [OrderStatus.COURIER_ASSIGNED]: `A courier has been assigned to your order #${shortId} and is on the way to ${outletName}.`,
       [OrderStatus.READY]: `Your order #${shortId} from ${outletName} is ready and available for pickup!`,
       [OrderStatus.READY_FOR_COLLECTION]: `Your order #${shortId} from ${outletName} is ready and available for pickup!`,
       [OrderStatus.OUT_FOR_DELIVERY]: `Your order #${shortId} has been picked up by the courier and is on the way to your address!`,
@@ -566,6 +601,7 @@ class OrderService {
     const customerTitles: Record<string, string> = {
       [OrderStatus.ACCEPTED]: `Order Accepted 🧑‍🍳`,
       [OrderStatus.PREPARING]: `Order Preparing 🍳`,
+      [OrderStatus.COURIER_ASSIGNED]: `Courier Assigned 🛵`,
       [OrderStatus.READY]: `Order Ready for Pickup 📦`,
       [OrderStatus.READY_FOR_COLLECTION]: `Order Ready for Pickup 📦`,
       [OrderStatus.OUT_FOR_DELIVERY]: `Order on the Way 🛵`,
@@ -605,6 +641,8 @@ class OrderService {
         estimatedPrepTime: order.estimatedPrepTime,
         estimatedDeliveryTime: order.estimatedDeliveryTime,
         deliveryPin: order.deliveryPin,
+        deliveryProvider: order.deliveryProvider,
+        stuartTrackingUrl: order.stuartTrackingUrl,
       });
 
       // Also notify customer of real-time wallet refund if applicable
@@ -755,19 +793,273 @@ class OrderService {
       await settlementService.processOrderCancellation(order, initiator, cancelReason || 'Order status cancelled', previousStatus);
     }
 
-    // If order is READY, notify nearby riders
+    // If order is READY, dispatch to Stuart (UK, when enabled) or notify GoEatOne riders
     if (status === OrderStatus.READY || status === OrderStatus.READY_FOR_COLLECTION) {
-      this.notifyNearbyRiders(order);
+      this.dispatchReadyOrder(order).catch((err: any) =>
+        logger.error(`Error dispatching ready order #${order._id}:`, err)
+      );
     }
 
     return order;
   }
 
   /**
+   * True when the outlet is in the United Kingdom.
+   */
+  private isUkOutlet(restaurant: any): boolean {
+    if (!restaurant) return false;
+    const code = String(restaurant.countryCode || restaurant.address?.countryCode || '').toUpperCase();
+    const country = String(restaurant.country || restaurant.address?.country || '').toLowerCase();
+    return (
+      Boolean(restaurant.isUk) ||
+      code === 'GB' ||
+      code === 'UK' ||
+      country.includes('united kingdom') ||
+      country === 'uk' ||
+      country === 'england' ||
+      country === 'scotland' ||
+      country === 'wales'
+    );
+  }
+
+  /**
+   * Send a ready order to Stuart (UK and Stuart enabled) or to GoEatOne riders.
+   * If Stuart fails, the order falls back to GoEatOne riders so it never gets stuck.
+   */
+  private async dispatchReadyOrder(order: IOrder): Promise<void> {
+    try {
+      const fresh = await Order.findById(order._id);
+      if (!fresh) return;
+      // Idempotency: an order is dispatched only once
+      if (fresh.deliveryProvider === 'stuart' || fresh.stuartJobId) return;
+
+      const setting = await Setting.findOne();
+      const restaurantId = (fresh.restaurant as any)?._id || fresh.restaurant;
+      const restaurant = restaurantId ? await Restaurant.findById(restaurantId) : null;
+      const useStuart =
+        Boolean(setting?.enableStuartDelivery) &&
+        fresh.orderType !== 'pickup' &&
+        this.isUkOutlet(restaurant);
+
+      if (useStuart) {
+        // Atomic claim: only one concurrent call can create a Stuart job for this order
+        const staleLock = new Date(Date.now() - STUART_DISPATCH_LOCK_MS);
+        const claimed = await Order.findOneAndUpdate(
+          {
+            _id: fresh._id,
+            $and: [
+              { $or: [{ stuartJobId: { $exists: false } }, { stuartJobId: null }] },
+              { $or: [{ deliveryProvider: { $ne: 'stuart' } }, { deliveryProvider: { $exists: false } }] },
+              {
+                $or: [
+                  { stuartDispatchLockedAt: { $exists: false } },
+                  { stuartDispatchLockedAt: null },
+                  { stuartDispatchLockedAt: { $lt: staleLock } },
+                ],
+              },
+            ],
+          },
+          { $set: { stuartDispatchLockedAt: new Date() } },
+          { returnDocument: 'after' }
+        );
+        if (!claimed) {
+          logger.info(`Stuart dispatch already in progress or done for order #${fresh._id}; skipping duplicate dispatch.`);
+          return;
+        }
+
+        try {
+          const populated = await Order.findById(fresh._id)
+            .populate('restaurant')
+            .populate('customer');
+          if (!populated) {
+            await Order.findByIdAndUpdate(fresh._id, { $unset: { stuartDispatchLockedAt: 1 } });
+            return;
+          }
+
+          await stuartService.ensureWebhookSubscription();
+          const result = await stuartService.createJobForOrder(populated);
+          await Order.findByIdAndUpdate(fresh._id, {
+            $set: {
+              deliveryProvider: 'stuart',
+              stuartJobId: result.jobId,
+              stuartDeliveryId: result.deliveryId,
+              stuartTrackingUrl: result.trackingUrl,
+              stuartStatus: result.status || 'searching',
+              stuartPrice: result.price,
+              stuartDispatchedAt: new Date(),
+            },
+            $unset: { stuartError: 1, stuartDispatchLockedAt: 1 },
+          });
+          logger.info(`Stuart job ${result.jobId} created for order #${fresh._id}`);
+          return;
+        } catch (err: any) {
+          const msg =
+            err?.response?.data?.message ||
+            err?.response?.data?.error ||
+            err?.message ||
+            'Stuart dispatch failed';
+          logger.error(
+            `Stuart dispatch failed for order #${fresh._id}. Falling back to GoEatOne riders. Reason: ${msg}`
+          );
+          await Order.findByIdAndUpdate(fresh._id, {
+            $set: { deliveryProvider: 'goeat', stuartError: String(msg) },
+            $unset: { stuartDispatchLockedAt: 1 },
+          });
+        }
+      }
+
+      // Re-read before rider dispatch so a Stuart job created in parallel never gets rider dispatch
+      const after = await Order.findById(fresh._id).select('deliveryProvider stuartJobId');
+      if (!after || after.deliveryProvider === 'stuart' || after.stuartJobId) return;
+      await this.notifyNearbyRiders(after);
+    } catch (err) {
+      logger.error(`Error dispatching ready order #${order._id}:`, err);
+      const after = await Order.findById(order._id).select('deliveryProvider stuartJobId').catch(() => null);
+      if (after && after.deliveryProvider !== 'stuart' && !after.stuartJobId) {
+        await this.notifyNearbyRiders(after).catch(() => undefined);
+      }
+    }
+  }
+
+  /**
+   * Apply a Stuart webhook event (v3 topic or v2 delivery status) to a GoEatOne order.
+   */
+  async applyStuartEvent(
+    orderId: string,
+    stuartStatus: string,
+    details: any = {}
+  ): Promise<IOrder | null> {
+    const order = await Order.findById(orderId);
+    if (!order) return null;
+
+    const statusRaw = String(stuartStatus || '').toLowerCase();
+    if (!statusRaw) return order;
+
+    const terminalStatuses: string[] = [
+      OrderStatus.DELIVERED,
+      OrderStatus.COMPLETED,
+      OrderStatus.CANCELLED,
+      OrderStatus.CANCELLED_BY_CUSTOMER,
+      OrderStatus.CANCELLED_BY_OUTLET,
+      OrderStatus.CANCELLED_BY_GOEAT,
+      OrderStatus.REJECTED,
+    ];
+
+    const update: any = { stuartStatus: statusRaw };
+    const trackingUrl =
+      details?.package?.end_customer_tracking_url ||
+      details?.package?.client_tracking_url ||
+      details?.package?.tracking_url ||
+      details?.tracking_url;
+    if (trackingUrl) update.stuartTrackingUrl = trackingUrl;
+    const packageId = details?.package?.id ?? details?.delivery?.id;
+    if (packageId && !order.stuartDeliveryId) update.stuartDeliveryId = String(packageId);
+
+    const statusMap: Record<string, OrderStatus | null> = {
+      package_created: null,
+      courier_reassigning: null,
+      courier_arriving: null,
+      courier_waiting: null,
+      courier_assigned: OrderStatus.COURIER_ASSIGNED,
+      package_delivering: OrderStatus.OUT_FOR_DELIVERY,
+      package_delivered: OrderStatus.DELIVERED,
+      package_canceled: OrderStatus.CANCELLED_BY_GOEAT,
+      // v2 / delivery level statuses
+      pending: null,
+      picking: OrderStatus.COURIER_ASSIGNED,
+      almost_picking: OrderStatus.COURIER_ASSIGNED,
+      waiting_at_pickup: OrderStatus.COURIER_ASSIGNED,
+      delivering: OrderStatus.OUT_FOR_DELIVERY,
+      almost_delivering: OrderStatus.OUT_FOR_DELIVERY,
+      waiting_at_dropoff: OrderStatus.OUT_FOR_DELIVERY,
+      delivered: OrderStatus.DELIVERED,
+      cancelled: OrderStatus.CANCELLED_BY_GOEAT,
+      canceled: OrderStatus.CANCELLED_BY_GOEAT,
+      expired: OrderStatus.CANCELLED_BY_GOEAT,
+    };
+
+    const nextStatus = statusMap[statusRaw] ?? null;
+
+    if (!terminalStatuses.includes(order.status)) {
+      update.deliveryProvider = 'stuart';
+      let cancelReason: string | undefined;
+      if (nextStatus === OrderStatus.CANCELLED_BY_GOEAT) {
+        cancelReason = String(
+          details?.cancelation?.reason ||
+            details?.cancellation?.reason ||
+            details?.reason ||
+            'Stuart cancelled the delivery'
+        );
+        update.cancelReason = cancelReason;
+        update.cancellationInitiator = 'goeat';
+      }
+      await Order.findByIdAndUpdate(orderId, { $set: update });
+
+      if (nextStatus && nextStatus !== order.status) {
+        await this.updateOrderStatus(orderId, nextStatus, 'stuart', 'admin', cancelReason);
+      }
+    } else {
+      // Never move a finished/cancelled order back to an active status
+      await Order.findByIdAndUpdate(orderId, { $set: update });
+    }
+
+    return Order.findById(orderId);
+  }
+
+  /**
    * Find and notify nearby riders about a ready order using geographic proximity matching
    */
   private async notifyNearbyRiders(order: IOrder) {
+    let claimed: IOrder | null = null;
     try {
+      const fresh = await Order.findById(order._id).select(
+        'deliveryProvider stuartJobId stuartDispatchLockedAt riderDispatchLockedAt declinedRiders'
+      );
+      if (!fresh) return;
+
+      // Stuart deliveries are handled by Stuart couriers, never by GoEatOne riders
+      if (fresh.deliveryProvider === 'stuart' || fresh.stuartJobId) return;
+
+      const now = Date.now();
+      if (
+        fresh.stuartDispatchLockedAt &&
+        new Date(fresh.stuartDispatchLockedAt).getTime() > now - STUART_DISPATCH_LOCK_MS
+      ) {
+        logger.info(`Skipping rider dispatch for order #${order._id}: Stuart dispatch is in progress.`);
+        return;
+      }
+
+      // Atomic claim: only one concurrent call may offer this order to riders
+      claimed = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          $and: [
+            { $or: [{ stuartJobId: { $exists: false } }, { stuartJobId: null }] },
+            { $or: [{ deliveryProvider: { $ne: 'stuart' } }, { deliveryProvider: { $exists: false } }] },
+            {
+              $or: [
+                { stuartDispatchLockedAt: { $exists: false } },
+                { stuartDispatchLockedAt: null },
+                { stuartDispatchLockedAt: { $lt: new Date(now - STUART_DISPATCH_LOCK_MS) } },
+              ],
+            },
+            {
+              $or: [
+                { riderDispatchLockedAt: { $exists: false } },
+                { riderDispatchLockedAt: null },
+                { riderDispatchLockedAt: { $lt: new Date(now - RIDER_DISPATCH_LOCK_MS) } },
+              ],
+            },
+          ],
+        },
+        { $set: { riderDispatchLockedAt: new Date() } },
+        { returnDocument: 'after' }
+      );
+      if (!claimed) {
+        logger.info(`Skipping rider dispatch for order #${order._id}: another dispatch is already running.`);
+        return;
+      }
+
       const populatedOrder = await Order.findById(order._id)
         .populate('restaurant', 'name address location images phoneContact businessPhone phone phoneNumber rating')
         .populate('customer', 'name phoneNumber email profileImage')
@@ -824,8 +1116,8 @@ class OrderService {
 
       // Filter out couriers who have already declined or timed out on this job offer in the current round
       let uncontactedRiders = candidateRiders;
-      if (order.declinedRiders && order.declinedRiders.length > 0) {
-        const declinedSet = new Set(order.declinedRiders.map((id: any) => id.toString()));
+      if (claimed.declinedRiders && claimed.declinedRiders.length > 0) {
+        const declinedSet = new Set(claimed.declinedRiders.map((id: any) => id.toString()));
         uncontactedRiders = candidateRiders.filter((r) => !declinedSet.has(r._id.toString()));
       }
 
@@ -834,7 +1126,7 @@ class OrderService {
       if (uncontactedRiders.length === 0 && candidateRiders.length > 0) {
         logger.info(`🔄 Proximity Dispatch: All nearby couriers timed out/declined on order #${order._id}. Resetting declined list to cycle back round-robin.`);
         await Order.findByIdAndUpdate(order._id, { $set: { declinedRiders: [] } });
-        order.declinedRiders = [];
+        claimed.declinedRiders = [];
       } else {
         candidateRiders = uncontactedRiders;
       }
@@ -915,6 +1207,10 @@ class OrderService {
       }
     } catch (err) {
       logger.error('Error notifying riders about available order:', err);
+    } finally {
+      if (claimed) {
+        await Order.findByIdAndUpdate(order._id, { $unset: { riderDispatchLockedAt: 1 } }).catch(() => undefined);
+      }
     }
   }
 
@@ -975,9 +1271,27 @@ class OrderService {
         ],
       },
       rider: null,
-      $or: [
-        { paymentStatus: 'completed' },
-        { paymentMethod: PaymentMethod.CASH },
+      deliveryProvider: { $ne: 'stuart' },
+      $and: [
+        {
+          $or: [
+            { paymentStatus: 'completed' },
+            { paymentMethod: PaymentMethod.CASH },
+          ],
+        },
+        {
+          $or: [
+            { stuartJobId: { $exists: false } },
+            { stuartJobId: null },
+          ],
+        },
+        {
+          $or: [
+            { stuartDispatchLockedAt: { $exists: false } },
+            { stuartDispatchLockedAt: null },
+            { stuartDispatchLockedAt: { $lt: new Date(Date.now() - STUART_DISPATCH_LOCK_MS) } },
+          ],
+        },
       ],
     })
       .populate('restaurant', 'name address location country countryCode isNigeria isUk isItaly images phoneContact businessPhone phone phoneNumber rating')
@@ -1095,11 +1409,28 @@ class OrderService {
       );
     }
 
-    // 2. Atomic assignment: only accept if order is unassigned
+    // 2. Stuart orders cannot be accepted by GoEatOne riders
+    const existingOrder = await Order.findById(orderId).select('deliveryProvider stuartJobId');
+    if (existingOrder && (existingOrder.deliveryProvider === 'stuart' || existingOrder.stuartJobId)) {
+      throw new AppError('This order is being delivered by Stuart and cannot be assigned to a GoEatOne courier.', 400);
+    }
+
+    // 3. Atomic assignment: only accept if order is unassigned
     const order = await Order.findOneAndUpdate(
       {
         _id: orderId,
         rider: null,
+        deliveryProvider: { $ne: 'stuart' },
+        $and: [
+          { $or: [{ stuartJobId: { $exists: false } }, { stuartJobId: null }] },
+          {
+            $or: [
+              { stuartDispatchLockedAt: { $exists: false } },
+              { stuartDispatchLockedAt: null },
+              { stuartDispatchLockedAt: { $lt: new Date(Date.now() - STUART_DISPATCH_LOCK_MS) } },
+            ],
+          },
+        ],
         status: {
           $in: [
             OrderStatus.ACCEPTED,
@@ -1512,6 +1843,7 @@ class OrderService {
         deliveryFee: 0,
         serviceFee: 0,
         smallOrderFee: 0,
+        smallOrderFeeThreshold: smallOrderThreshold,
         totalFees: 0,
         routingMode: 'PICKUP',
         outlets: outlets.map((o) => ({ ...o, deliveryFee: 0, distanceKm: 0, withinRadius: true })),
@@ -1737,6 +2069,7 @@ class OrderService {
       isRestaurantSponsoredDelivery: hasAnyRestaurantSponsored,
       serviceFee,
       smallOrderFee: appliedSmallOrderFee,
+      smallOrderFeeThreshold: smallOrderThreshold,
       totalFees,
       estimatedTotal: Math.max(0, estimatedTotal - firstBiteDiscount),
       originalTotal: estimatedTotal,

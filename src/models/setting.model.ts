@@ -108,6 +108,9 @@ export interface ISetting extends Document {
   // Rider Payout Policy Controls
   maxWeeklyWithdrawals: number;
   enforceStrictBankNameMatch: boolean;
+  // Stuart Delivery (UK) Integration
+  enableStuartDelivery: boolean;
+  stuartMode: 'sandbox' | 'live';
 }
 
 const settingSchema = new Schema<ISetting>(
@@ -305,6 +308,9 @@ const settingSchema = new Schema<ISetting>(
       type: Boolean,
       default: true,
     },
+    // Stuart Delivery (UK) Integration
+    enableStuartDelivery: { type: Boolean, default: false },
+    stuartMode: { type: String, enum: ['sandbox', 'live'], default: 'live' },
   },
   { timestamps: true }
 );

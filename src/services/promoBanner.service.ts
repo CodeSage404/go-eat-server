@@ -135,10 +135,14 @@ class PromoBannerService {
             offersSubtitle: primaryBanner.offersSubtitle,
           };
         });
-    }
-
-    // Fallback: if no active slides exist, use the primary root banner fields
-    if (activeList.length === 0) {
+      // Every slide is disabled: hide the banner completely
+      if (activeList.length === 0) {
+        return {
+          banner: null,
+          banners: [],
+        };
+      }
+    } else {
       activeList = [primaryBanner];
     }
 
