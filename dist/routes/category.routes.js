@@ -267,4 +267,19 @@ router.put('/:id', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN
  *         description: Category not found.
  */
 router.delete('/:id', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN, user_model_1.UserRole.VENDOR), category_controller_1.default.deleteCategory);
+/**
+ * @openapi
+ * /api/v1/categories/purge-presets:
+ *   post:
+ *     tags:
+ *       - Categories
+ *     summary: Remove unused preset menu categories (Admin only)
+ *     description: Deletes the menu sections/subcategories that used to ship as hardcoded presets. Rows with items, subcategories or an owning partner are kept.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Cleanup report returned.
+ */
+router.post('/purge-presets', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), category_controller_1.default.purgePresetCategories);
 exports.default = router;

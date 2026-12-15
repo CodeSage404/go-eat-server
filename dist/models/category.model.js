@@ -76,6 +76,12 @@ const categorySchema = new mongoose_1.Schema({
         uppercase: true,
         index: true,
     },
+    categoryKind: {
+        type: String,
+        enum: ['OUTLET', 'MENU'],
+        default: 'MENU',
+        index: true,
+    },
     sellingModel: {
         type: String,
         enum: ['FOOD_MENU', 'RETAIL_PRODUCT'],

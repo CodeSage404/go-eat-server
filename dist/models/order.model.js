@@ -168,6 +168,15 @@ const orderSchema = new mongoose_1.Schema({
         type: Number,
         default: 0,
     },
+    discountAmount: {
+        type: Number,
+        default: 0,
+    },
+    promoCode: {
+        type: String,
+        uppercase: true,
+        trim: true,
+    },
     distanceKm: {
         type: Number,
         default: 0,

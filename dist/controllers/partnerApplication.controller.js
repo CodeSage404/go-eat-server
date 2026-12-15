@@ -47,6 +47,60 @@ const email_service_1 = __importDefault(require("../services/email.service"));
 const auth_service_1 = __importDefault(require("../services/auth.service"));
 const logger_1 = __importDefault(require("../utils/logger"));
 const security_util_1 = require("../utils/security.util");
+const NIGERIA_MARKET = {
+    country: 'Nigeria',
+    countryCode: 'NG',
+    currency: 'NGN',
+    dialCode: '+234',
+    defaultCity: 'Lagos',
+    defaultState: 'Lagos',
+    defaultPostcode: '100001',
+    coordinates: [3.3792, 6.5244],
+};
+const UK_MARKET = {
+    country: 'United Kingdom',
+    countryCode: 'GB',
+    currency: 'GBP',
+    dialCode: '+44',
+    defaultCity: 'London',
+    defaultState: 'Greater London',
+    defaultPostcode: 'SW1A 1AA',
+    coordinates: [-0.1278, 51.5074],
+};
+const ITALY_MARKET = {
+    country: 'Italy',
+    countryCode: 'IT',
+    currency: 'EUR',
+    dialCode: '+39',
+    defaultCity: 'Roma',
+    defaultState: 'Roma',
+    defaultPostcode: '00100',
+    coordinates: [12.4964, 41.9028],
+};
+/**
+ * Map any accepted country label to a supported market profile.
+ * Accepts both "UK" and "United Kingdom" so the partner form never fails validation.
+ */
+function resolveMarket(rawCountry) {
+    const value = String(rawCountry || '').trim().toLowerCase();
+    if (['uk', 'gb', 'gbr', 'united kingdom', 'great britain', 'england', 'scotland', 'wales', 'northern ireland'].includes(value)) {
+        return UK_MARKET;
+    }
+    if (['it', 'ita', 'italy', 'italia'].includes(value)) {
+        return ITALY_MARKET;
+    }
+    return NIGERIA_MARKET;
+}
+/** Ensure a phone number carries the market country dial code. */
+function normalizePhone(value, dialCode) {
+    const raw = String(value || '').trim();
+    if (!raw)
+        return '';
+    if (raw.startsWith('+'))
+        return raw;
+    const digits = raw.replace(/[^\d]/g, '').replace(/^0+/, '');
+    return digits ? `${dialCode}${digits}` : '';
+}
 /**
  * Public controller: submit a new partner application
  * Supports both Quick Registration (instant vendor account & app access with pending verification)
@@ -109,7 +163,26 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
             throw new appError_1.default('Food Hygiene Certificate is required for verification', 400);
         }
     }
-    const resolvedCountry = req.body.country || 'Nigeria';
+    const market = resolveMarket(req.body.country);
+    const resolvedCountry = market.country;
+    const addressDetails = {
+        postcode: String(req.body.postcode || '').trim(),
+        flatUnit: String(req.body.flatUnit || '').trim(),
+        buildingName: String(req.body.buildingName || '').trim(),
+        houseNumber: String(req.body.houseNumber || '').trim(),
+        area: String(req.body.area || '').trim(),
+        county: String(req.body.county || '').trim(),
+        region: String(req.body.region || '').trim(),
+        landmark: String(req.body.landmark || '').trim(),
+        collectionInstructions: String(req.body.collectionInstructions || '').trim(),
+    };
+    const resolvedCity = city ? city.trim() : market.defaultCity;
+    const resolvedState = addressDetails.county || addressDetails.region || market.defaultState;
+    const resolvedPostcode = addressDetails.postcode || market.defaultPostcode;
+    const businessPhone = normalizePhone(req.body.businessPhone || normalizedPhone, market.dialCode);
+    const mobileNumber = normalizePhone(req.body.mobileNumber, market.dialCode);
+    const whatsappNumber = normalizePhone(req.body.whatsappNumber, market.dialCode);
+    const businessEmail = String(req.body.businessEmail || normalizedEmail).trim().toLowerCase();
     // Check if an application or vendor account already exists with this email or phone
     const existingApp = await partnerApplication_model_1.default.findOne({
         $or: [{ email: normalizedEmail }, { phoneNumber: normalizedPhone }],
@@ -138,6 +211,10 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
         status: user_model_1.UserStatus.ACTIVE,
         isVerified: true,
         country: resolvedCountry,
+        countryCode: market.countryCode,
+        isNigeria: market.countryCode === 'NG',
+        isItaly: market.countryCode === 'IT',
+        isUk: market.countryCode === 'GB',
     });
     // Check if restaurant already exists for this vendor
     let restaurant = await restaurant_model_1.default.findOne({ owner: user._id });
@@ -148,18 +225,26 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
             description: `Welcome to ${businessName.trim()}`,
             address: {
                 street: businessAddress.trim(),
-                city: city ? city.trim() : 'Lagos',
-                state: 'Lagos',
-                zipCode: '100001',
+                city: resolvedCity,
+                state: resolvedState,
+                zipCode: resolvedPostcode,
+                country: resolvedCountry,
+                countryCode: market.countryCode,
+                ...addressDetails,
             },
+            country: resolvedCountry,
+            countryCode: market.countryCode,
+            isNigeria: market.countryCode === 'NG',
+            isItaly: market.countryCode === 'IT',
+            isUk: market.countryCode === 'GB',
             location: {
                 type: 'Point',
-                coordinates: [3.3792, 6.5244],
+                coordinates: market.coordinates,
             },
             outletType: 'Restaurant',
-            baseCurrency: 'NGN',
+            baseCurrency: market.currency,
             status: restaurant_model_1.RestaurantStatus.PENDING, // Pending full document review
-            businessPhone: normalizedPhone,
+            businessPhone: businessPhone || normalizedPhone,
             phone: normalizedPhone,
             phoneNumber: normalizedPhone,
             phoneContact: normalizedPhone,
@@ -227,6 +312,13 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
         email: normalizedEmail,
         phoneNumber: normalizedPhone,
         city: city ? city.trim() : '',
+        country: resolvedCountry,
+        countryCode: market.countryCode,
+        addressDetails,
+        businessPhone,
+        mobileNumber,
+        whatsappNumber,
+        businessEmail,
         applicationType: isQuick ? 'quick' : 'full',
         hasAccessGranted: true,
         onboardedRestaurant: restaurant._id,

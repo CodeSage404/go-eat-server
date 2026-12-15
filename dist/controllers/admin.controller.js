@@ -43,6 +43,7 @@ const user_model_1 = __importStar(require("../models/user.model"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const order_model_1 = __importStar(require("../models/order.model"));
 const transaction_model_1 = __importDefault(require("../models/transaction.model"));
+const wallet_model_1 = __importDefault(require("../models/wallet.model"));
 const foodItem_model_1 = __importDefault(require("../models/foodItem.model"));
 const auditLog_model_1 = __importDefault(require("../models/auditLog.model"));
 const systemLog_model_1 = __importDefault(require("../models/systemLog.model"));
@@ -615,9 +616,19 @@ class AdminController {
                 restaurant.description = String(description).trim();
             }
             if (cuisine !== undefined) {
-                restaurant.cuisine = Array.isArray(cuisine)
-                    ? cuisine.map((c) => String(c).trim()).filter(Boolean)
-                    : String(cuisine)
+                let cuisineValue = cuisine;
+                if (typeof cuisine === 'string') {
+                    try {
+                        const parsed = JSON.parse(cuisine);
+                        cuisineValue = Array.isArray(parsed) ? parsed : cuisine.split(',');
+                    }
+                    catch {
+                        cuisineValue = cuisine.split(',');
+                    }
+                }
+                restaurant.cuisine = Array.isArray(cuisineValue)
+                    ? cuisineValue.map((c) => String(c).trim()).filter(Boolean)
+                    : String(cuisineValue)
                         .split(',')
                         .map((c) => c.trim())
                         .filter(Boolean);
@@ -644,30 +655,61 @@ class AdminController {
             if (outletType !== undefined && String(outletType).trim()) {
                 restaurant.outletType = String(outletType).trim();
             }
-            if (address && typeof address === 'object') {
+            let addressPayload = address;
+            if (typeof address === 'string') {
+                try {
+                    addressPayload = JSON.parse(address);
+                }
+                catch {
+                    addressPayload = null;
+                }
+            }
+            if (addressPayload && typeof addressPayload === 'object') {
                 restaurant.address = {
                     ...restaurant.address,
-                    ...(address.street !== undefined ? { street: String(address.street).trim() } : {}),
-                    ...(address.city !== undefined ? { city: String(address.city).trim() } : {}),
-                    ...(address.state !== undefined ? { state: String(address.state).trim() } : {}),
-                    ...(address.zipCode !== undefined ? { zipCode: String(address.zipCode).trim() } : {}),
+                    ...(addressPayload.street !== undefined ? { street: String(addressPayload.street).trim() } : {}),
+                    ...(addressPayload.city !== undefined ? { city: String(addressPayload.city).trim() } : {}),
+                    ...(addressPayload.state !== undefined ? { state: String(addressPayload.state).trim() } : {}),
+                    ...(addressPayload.zipCode !== undefined ? { zipCode: String(addressPayload.zipCode).trim() } : {}),
                 };
             }
+            // Admin-managed partner branding (business logo, cover image)
+            if (req.files) {
+                const files = req.files;
+                const toPath = (file) => file.path && file.path.startsWith('http') ? file.path : `/uploads/${file.filename}`;
+                const currentImages = restaurant.images || {};
+                if (files['logo'] && files['logo'][0]) {
+                    restaurant.images = { ...currentImages, logo: toPath(files['logo'][0]) };
+                }
+                if (files['cover'] && files['cover'][0]) {
+                    restaurant.images = { ...(restaurant.images || currentImages), cover: toPath(files['cover'][0]) };
+                }
+            }
             await restaurant.save();
-            // Update linked owner user details if provided
-            if (restaurant.owner && (ownerName !== undefined || ownerEmail !== undefined || ownerPhoneNumber !== undefined)) {
-                const ownerUser = await user_model_1.default.findById(restaurant.owner);
-                if (ownerUser) {
-                    if (ownerName !== undefined && String(ownerName).trim()) {
-                        ownerUser.name = String(ownerName).trim();
+            // Update linked owner user details if provided (including profile photo)
+            if (restaurant.owner) {
+                const ownerFiles = (req.files || {});
+                const hasOwnerPhoto = Boolean(ownerFiles['ownerImage'] && ownerFiles['ownerImage'][0]);
+                if (ownerName !== undefined || ownerEmail !== undefined || ownerPhoneNumber !== undefined || hasOwnerPhoto) {
+                    const ownerUser = await user_model_1.default.findById(restaurant.owner);
+                    if (ownerUser) {
+                        if (ownerName !== undefined && String(ownerName).trim()) {
+                            ownerUser.name = String(ownerName).trim();
+                        }
+                        if (ownerEmail !== undefined && String(ownerEmail).trim()) {
+                            ownerUser.email = String(ownerEmail).trim().toLowerCase();
+                        }
+                        if (ownerPhoneNumber !== undefined) {
+                            ownerUser.phoneNumber = String(ownerPhoneNumber).trim();
+                        }
+                        if (hasOwnerPhoto) {
+                            const file = ownerFiles['ownerImage'][0];
+                            ownerUser.profileImage = file.path && file.path.startsWith('http')
+                                ? file.path
+                                : `/uploads/${file.filename}`;
+                        }
+                        await ownerUser.save({ validateBeforeSave: false });
                     }
-                    if (ownerEmail !== undefined && String(ownerEmail).trim()) {
-                        ownerUser.email = String(ownerEmail).trim().toLowerCase();
-                    }
-                    if (ownerPhoneNumber !== undefined) {
-                        ownerUser.phoneNumber = String(ownerPhoneNumber).trim();
-                    }
-                    await ownerUser.save({ validateBeforeSave: false });
                 }
             }
             const updated = await restaurant_model_1.default.findById(id).populate('owner', 'name email phoneNumber');
@@ -698,6 +740,11 @@ class AdminController {
         this.getAllMenuItems = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const filter = {};
             const regionFilter = this.getRegionFilter(req);
+            // Optional drill-down: every item filed under one category.
+            const { category } = req.query;
+            if (category && mongoose_1.default.Types.ObjectId.isValid(category)) {
+                filter.category = new mongoose_1.default.Types.ObjectId(category);
+            }
             if (Object.keys(regionFilter).length > 0) {
                 const regionRestaurants = await restaurant_model_1.default.find(regionFilter).select('_id');
                 const restIds = regionRestaurants.map((r) => r._id);
@@ -892,7 +939,10 @@ class AdminController {
             if (Object.keys(regionFilter).length > 0) {
                 const regionUsers = await user_model_1.default.find(regionFilter).select('_id');
                 const userIds = regionUsers.map((u) => u._id);
-                filter.user = { $in: userIds };
+                // Transactions are linked to a wallet, not directly to a user. Filtering on a
+                // non-existent `user` field silently returned zero rows for any region-scoped admin.
+                const regionWallets = await wallet_model_1.default.find({ user: { $in: userIds } }).select('_id');
+                filter.wallet = { $in: regionWallets.map((w) => w._id) };
             }
             const transactions = await transaction_model_1.default.find(filter)
                 .populate({
@@ -968,18 +1018,31 @@ class AdminController {
             if (!name || !price || !category || !restaurantId) {
                 throw new appError_1.default('Please provide name, price, category and restaurantId', 400);
             }
-            // Resolve category (find or create if it's a name instead of ObjectId)
+            // Resolve category (find or create if it's a name instead of ObjectId).
+            // Prefer a category owned by this outlet, then fall back to a global menu
+            // category with the same name. Without the global lookup, onboarding created
+            // a second "Starters" scoped to the outlet and the Categories page showed
+            // duplicates of everything.
             let categoryId = category;
             if (!mongoose_1.default.Types.ObjectId.isValid(category)) {
+                const nameRegex = new RegExp(`^${(0, security_util_1.escapeRegex)(String(category).trim())}$`, 'i');
                 let existingCategory = await category_model_1.default.findOne({
-                    name: { $regex: new RegExp(`^${(0, security_util_1.escapeRegex)(category.trim())}$`, 'i') },
-                    restaurant: restaurantId
+                    name: nameRegex,
+                    restaurant: restaurantId,
                 });
                 if (!existingCategory) {
+                    existingCategory = await category_model_1.default.findOne({
+                        name: nameRegex,
+                        isGlobal: true,
+                        $or: [{ parentId: { $exists: false } }, { parentId: null }],
+                    });
+                }
+                if (!existingCategory) {
                     existingCategory = await category_model_1.default.create({
-                        name: category.trim(),
+                        name: String(category).trim(),
                         restaurant: restaurantId,
-                        order: 0
+                        order: 0,
+                        categoryKind: 'MENU',
                     });
                 }
                 categoryId = existingCategory._id;
@@ -1006,10 +1069,34 @@ class AdminController {
          * Update menu item (Admin)
          */
         this.updateMenuItem = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const menuItem = await foodItem_model_1.default.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after', runValidators: true });
-            if (!menuItem) {
+            const existingItem = await foodItem_model_1.default.findById(req.params.id);
+            if (!existingItem) {
                 throw new appError_1.default('Menu item not found', 404);
             }
+            // Accept a category NAME and resolve/create it, so the admin can type a new
+            // section instead of being restricted to an existing dropdown.
+            if (req.body.category && !mongoose_1.default.Types.ObjectId.isValid(req.body.category)) {
+                const restaurantId = req.body.restaurant || existingItem.restaurant;
+                const nameRegex = new RegExp(`^${(0, security_util_1.escapeRegex)(String(req.body.category).trim())}$`, 'i');
+                let category = await category_model_1.default.findOne({ name: nameRegex, restaurant: restaurantId });
+                if (!category) {
+                    category = await category_model_1.default.findOne({
+                        name: nameRegex,
+                        isGlobal: true,
+                        $or: [{ parentId: { $exists: false } }, { parentId: null }],
+                    });
+                }
+                if (!category) {
+                    category = await category_model_1.default.create({
+                        name: String(req.body.category).trim(),
+                        restaurant: restaurantId,
+                        order: 0,
+                        categoryKind: 'MENU',
+                    });
+                }
+                req.body.category = category._id;
+            }
+            const menuItem = await foodItem_model_1.default.findByIdAndUpdate(req.params.id, req.body, { returnDocument: 'after', runValidators: true });
             res.status(200).json({
                 status: 'success',
                 message: 'Menu item updated successfully',
@@ -1534,6 +1621,9 @@ class AdminController {
             const allowed = [
                 'appName', 'supportEmail', 'commissionRate', 'maxDeliveryDistance',
                 'maintenanceMode', 'enableNotifications', 'minOrderAmount',
+                'ngnPerGbp', 'ngnPerEur', 'ngnPerUsd',
+                'listingLimitPayg', 'listingLimitPlus', 'listingLimitUnlimited', 'foundingPartnerDefaultMonths',
+                'subscriptionPlans',
                 'deliveryBaseFee', 'deliveryFeePerKm', 'deliveryFeeCalculationMode', 'fixedDeliveryFee',
                 'serviceFee', 'smallOrderFee',
                 'smallOrderFeeThreshold', 'batchPickupThresholdKm', 'multiOutletExtraStopFee',

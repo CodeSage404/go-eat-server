@@ -187,15 +187,21 @@ class SubscriptionController {
      */
     static async getPlans(req, res) {
         try {
-            const { restaurantId } = req.query;
-            let market = 'NG';
+            const { restaurantId, market: marketQuery } = req.query;
+            const requestedMarket = String(marketQuery || '').toUpperCase();
+            let market = ['NG', 'UK', 'EU'].includes(requestedMarket)
+                ? requestedMarket
+                : 'NG';
             if (restaurantId) {
                 const restaurant = await restaurant_model_1.default.findById(restaurantId);
                 if (restaurant) {
                     market = subscription_service_1.SubscriptionService.getRestaurantMarket(restaurant);
                 }
             }
-            const plans = subscription_model_1.SUBSCRIPTION_PLAN_CONFIGS[market];
+            const configured = await subscription_service_1.SubscriptionService.getPlanConfigs();
+            const marketPlans = configured[market];
+            // Only admin-enabled tiers are offered; PAYG always remains available.
+            const plans = Object.fromEntries(Object.entries(marketPlans).filter(([tier, plan]) => tier === 'payg' || plan.isActive !== false));
             return res.status(200).json({
                 success: true,
                 market,
@@ -362,9 +368,15 @@ class SubscriptionController {
             const resolvedMarket = ['UK', 'NG', 'EU'].includes(marketStr)
                 ? marketStr
                 : subscription_service_1.SubscriptionService.getRestaurantMarket(restaurant);
-            const config = subscription_model_1.SUBSCRIPTION_PLAN_CONFIGS[resolvedMarket]?.[planTier];
+            const config = await subscription_service_1.SubscriptionService.getPlanConfig(resolvedMarket, planTier);
             if (!config) {
                 return res.status(400).json({ success: false, message: 'Invalid plan or market configuration' });
+            }
+            if (config.isActive === false) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'This plan is currently unavailable. Please choose another plan.',
+                });
             }
             // PAYG requires no upfront payment
             if (planTier === 'payg' || config.monthlyFee <= 0) {
@@ -398,13 +410,19 @@ class SubscriptionController {
             }
             const returnUrl = callbackUrl ||
                 `https://go-eat-server-z96s.onrender.com/api/v1/subscriptions/verify-payment?reference=${encodeURIComponent(reference)}&provider=${effectiveProvider}&restaurantId=${restaurantId}&planTier=${planTier}`;
+            const platformSetting = await Setting.findOne();
+            const ngnPerGbp = Number(platformSetting?.ngnPerGbp) || 0;
+            const ngnPerEur = Number(platformSetting?.ngnPerEur) || 0;
             let checkoutResult;
             if (effectiveProvider === 'bachs') {
-                const bachsAmount = config.currency === 'GBP'
-                    ? config.monthlyFee * 2000
-                    : config.currency === 'EUR'
-                        ? config.monthlyFee * 1700
-                        : config.monthlyFee;
+                const bachsRate = config.currency === 'GBP' ? ngnPerGbp : config.currency === 'EUR' ? ngnPerEur : 1;
+                if (config.currency !== 'NGN' && bachsRate <= 0) {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: `The ${config.currency} → NGN exchange rate is not configured. Set it in Admin → System Settings.`,
+                    });
+                }
+                const bachsAmount = config.currency === 'NGN' ? config.monthlyFee : config.monthlyFee * bachsRate;
                 const result = await bachs_module_1.default.initializePayment({
                     email: userEmail,
                     name: userName,
@@ -430,8 +448,14 @@ class SubscriptionController {
                 const isUkMarket = resolvedMarket === 'UK';
                 // When Stripe is forced on an NGN market subscription, convert to GBP base for checkout
                 const stripeCurrency = (config.currency === 'NGN' ? 'gbp' : config.currency || 'gbp').toLowerCase();
+                if (config.currency === 'NGN' && ngnPerGbp <= 0) {
+                    return res.status(400).json({
+                        status: 'error',
+                        message: 'The NGN → GBP exchange rate is not configured. Set it in Admin → System Settings.',
+                    });
+                }
                 const stripeAmount = config.currency === 'NGN'
-                    ? Math.round((config.monthlyFee / 2000) * 100) / 100
+                    ? Math.round((config.monthlyFee / ngnPerGbp) * 100) / 100
                     : config.monthlyFee;
                 const result = await stripe_module_1.default.initializePayment({
                     email: userEmail,
@@ -499,16 +523,18 @@ class SubscriptionController {
                     const owner = restaurant?.owner;
                     const ownerEmail = owner?.email || restaurant?.businessEmail;
                     if (ownerEmail) {
-                        const config = subscription_model_1.SUBSCRIPTION_PLAN_CONFIGS[sub.market]?.[planTier];
+                        const config = await subscription_service_1.SubscriptionService.getPlanConfig(sub.market, planTier);
                         const planDisplayNames = {
                             payg: 'Pay As You Go',
                             plus: 'Plus Plan',
                             unlimited: 'Unlimited Capped',
                         };
+                        const commissionPercent = `${Math.round((config.commissionRate || 0) * 100)}%`;
+                        const abovePercent = `${Math.round((config.aboveThresholdRate || 0) * 100)}%`;
                         const planCommissionLabels = {
-                            payg: '11% - 19% Standard Commission',
-                            plus: 'Flat 5% Commission',
-                            unlimited: '0% on first sales threshold (8% excess)',
+                            payg: `${commissionPercent} Standard Commission`,
+                            plus: `${commissionPercent} Flat Commission`,
+                            unlimited: `0% up to threshold (${abovePercent} excess)`,
                         };
                         await email_service_1.default.sendSubscriptionConfirmation(ownerEmail, {
                             partnerName: owner?.name || restaurant?.name || 'Partner',
@@ -516,7 +542,7 @@ class SubscriptionController {
                             planTier: String(planTier),
                             planName: planDisplayNames[String(planTier)] || String(planTier).toUpperCase(),
                             amountFormatted: `${sub.currency === 'NGN' ? '₦' : sub.currency === 'GBP' ? '£' : '€'}${sub.monthlyFee?.toLocaleString()} / month`,
-                            commission: planCommissionLabels[String(planTier)] || `${(config?.commissionRate || 0.05) * 100}%`,
+                            commission: planCommissionLabels[String(planTier)] || commissionPercent,
                             reference: String(reference),
                             renewalDate: sub.nextRenewalDate ? new Date(sub.nextRenewalDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined,
                         });
@@ -564,7 +590,7 @@ class SubscriptionController {
             if (!customerAgreedGuarantee) {
                 return res.status(400).json({
                     success: false,
-                    message: 'You must confirm and accept the UK Direct Debit Guarantee to proceed.',
+                    message: 'You must confirm and accept the Direct Debit Guarantee to proceed.',
                 });
             }
             if (!accountHolderName || !accountHolderName.trim()) {
@@ -577,14 +603,14 @@ class SubscriptionController {
             if (cleanSortCode.length !== 6) {
                 return res.status(400).json({
                     success: false,
-                    message: 'Valid 6-digit UK sort code is required (e.g. 20-00-00).',
+                    message: 'A valid 6-digit bank sort code is required (e.g. 20-00-00).',
                 });
             }
             const cleanAccountNumber = String(accountNumber || '').replace(/[^0-9]/g, '');
             if (cleanAccountNumber.length !== 8) {
                 return res.status(400).json({
                     success: false,
-                    message: 'Valid 8-digit UK bank account number is required.',
+                    message: 'A valid 8-digit bank account number is required.',
                 });
             }
             let restaurantId = paramRestaurantId;
@@ -607,15 +633,32 @@ class SubscriptionController {
             const formattedSortCode = `${cleanSortCode.slice(0, 2)}-${cleanSortCode.slice(2, 4)}-${cleanSortCode.slice(4, 6)}`;
             const accountNumberMasked = `****${cleanAccountNumber.slice(-4)}`;
             const mandateReference = `GOEAT-BACS-${crypto_1.default.randomBytes(4).toString('hex').toUpperCase()}`;
+            // Direct Debit billing is restricted to United Kingdom and Italy outlets.
+            const outletCountryCode = String(restaurant.countryCode || restaurant.address?.countryCode || '').toUpperCase();
+            const isUkOutlet = Boolean(restaurant.isUk) || outletCountryCode === 'GB' || outletCountryCode === 'UK';
+            const isItalyOutlet = Boolean(restaurant.isItaly) || outletCountryCode === 'IT';
+            if (!isUkOutlet && !isItalyOutlet) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Direct Debit billing is only available to United Kingdom and Italy outlets.',
+                });
+            }
+            const mandateMarket = isUkOutlet ? 'UK' : 'EU';
             const validTier = (['plus', 'unlimited'].includes(planTier) ? planTier : 'plus');
-            const config = subscription_model_1.SUBSCRIPTION_PLAN_CONFIGS.UK[validTier];
+            const config = await subscription_service_1.SubscriptionService.getPlanConfig(mandateMarket, validTier);
+            if (config.isActive === false) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'This subscription plan is currently unavailable.',
+                });
+            }
             const now = new Date();
             const currentCycleEnd = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
             let subscription = await subscription_model_1.OutletSubscription.findOne({ restaurantId });
             if (subscription) {
                 subscription.planTier = validTier;
-                subscription.market = 'UK';
-                subscription.currency = 'GBP';
+                subscription.market = mandateMarket;
+                subscription.currency = config.currency;
                 subscription.monthlyFee = config.monthlyFee;
                 subscription.status = 'pending_verification';
                 subscription.paymentProvider = 'bachs';
@@ -644,8 +687,8 @@ class SubscriptionController {
                 subscription = await subscription_model_1.OutletSubscription.create({
                     restaurantId,
                     planTier: validTier,
-                    market: 'UK',
-                    currency: 'GBP',
+                    market: mandateMarket,
+                    currency: config.currency,
                     monthlyFee: config.monthlyFee,
                     status: 'pending_verification',
                     startDate: now,
@@ -684,13 +727,13 @@ class SubscriptionController {
                     mandateReference,
                     sortCode: formattedSortCode,
                     accountNumberMasked,
-                    planName: validTier === 'unlimited' ? 'Unlimited (0% Commission)' : 'Plus (5% Commission)',
-                    amountFormatted: `£${config.monthlyFee}`,
+                    planName: `${validTier === 'unlimited' ? 'Unlimited' : 'Plus'} (${Math.round((config.commissionRate || 0) * 100)}% Commission)`,
+                    amountFormatted: `${config.currency === 'EUR' ? '€' : '£'}${config.monthlyFee}`,
                 });
             }
             // Dispatch real-time in-app / push notification
             if (ownerUser?._id) {
-                await notification_service_1.default.sendNotification(ownerUser._id.toString(), 'UK Direct Debit Mandate Registered 📋', `Mandate ${mandateReference} for ${restaurant.name} has been submitted for compliance verification.`, {
+                await notification_service_1.default.sendNotification(ownerUser._id.toString(), `${isUkOutlet ? 'UK' : 'Italy/SEPA'} Direct Debit Mandate Registered 📋`, `Mandate ${mandateReference} for ${restaurant.name} has been submitted for compliance verification.`, {
                     type: 'bacs_mandate_submitted',
                     mandateReference,
                     restaurantId,
@@ -698,7 +741,7 @@ class SubscriptionController {
             }
             return res.status(200).json({
                 success: true,
-                message: 'UK Direct Debit instruction submitted successfully. Verification is pending.',
+                message: 'Direct Debit instruction submitted successfully. Verification is pending.',
                 mandate: {
                     mandateReference,
                     status: 'pending_verification',
@@ -716,7 +759,7 @@ class SubscriptionController {
             logger_1.default.error(`[setupBacsDirectDebit] Error: ${error.stack || error.message}`);
             return res.status(500).json({
                 success: false,
-                message: error.message || 'Failed to submit UK Direct Debit instruction',
+                message: error.message || 'Failed to submit Direct Debit instruction',
             });
         }
     }

@@ -197,6 +197,16 @@ const restaurantSchema = new Schema<IRestaurant>(
       zipCode: { type: String, required: true },
       country: { type: String },
       countryCode: { type: String },
+      // UK / Italy detailed address fields
+      postcode: { type: String, default: '' },
+      flatUnit: { type: String, default: '' },
+      buildingName: { type: String, default: '' },
+      houseNumber: { type: String, default: '' },
+      area: { type: String, default: '' },
+      county: { type: String, default: '' },
+      region: { type: String, default: '' },
+      landmark: { type: String, default: '' },
+      collectionInstructions: { type: String, default: '' },
     },
     country: {
       type: String,

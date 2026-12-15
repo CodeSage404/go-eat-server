@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { SubscriptionService } from '../services/subscription.service';
-import { OutletSubscription, SubscriptionPlanTier } from '../models/subscription.model';
+import { OutletSubscription, SubscriptionPlanTier, SubscriptionMarket } from '../models/subscription.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import Setting from '../models/setting.model';
 import User from '../models/user.model';
@@ -626,7 +626,7 @@ export class SubscriptionController {
       if (!customerAgreedGuarantee) {
         return res.status(400).json({
           success: false,
-          message: 'You must confirm and accept the UK Direct Debit Guarantee to proceed.',
+          message: 'You must confirm and accept the Direct Debit Guarantee to proceed.',
         });
       }
 
@@ -641,7 +641,7 @@ export class SubscriptionController {
       if (cleanSortCode.length !== 6) {
         return res.status(400).json({
           success: false,
-          message: 'Valid 6-digit UK sort code is required (e.g. 20-00-00).',
+          message: 'A valid 6-digit bank sort code is required (e.g. 20-00-00).',
         });
       }
 
@@ -649,7 +649,7 @@ export class SubscriptionController {
       if (cleanAccountNumber.length !== 8) {
         return res.status(400).json({
           success: false,
-          message: 'Valid 8-digit UK bank account number is required.',
+          message: 'A valid 8-digit bank account number is required.',
         });
       }
 
@@ -676,8 +676,23 @@ export class SubscriptionController {
       const accountNumberMasked = `****${cleanAccountNumber.slice(-4)}`;
       const mandateReference = `GOEAT-BACS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
+      // Direct Debit billing is restricted to United Kingdom and Italy outlets.
+      const outletCountryCode = String(
+        (restaurant as any).countryCode || (restaurant as any).address?.countryCode || ''
+      ).toUpperCase();
+      const isUkOutlet =
+        Boolean((restaurant as any).isUk) || outletCountryCode === 'GB' || outletCountryCode === 'UK';
+      const isItalyOutlet = Boolean((restaurant as any).isItaly) || outletCountryCode === 'IT';
+      if (!isUkOutlet && !isItalyOutlet) {
+        return res.status(400).json({
+          success: false,
+          message: 'Direct Debit billing is only available to United Kingdom and Italy outlets.',
+        });
+      }
+
+      const mandateMarket: SubscriptionMarket = isUkOutlet ? 'UK' : 'EU';
       const validTier: SubscriptionPlanTier = (['plus', 'unlimited'].includes(planTier) ? planTier : 'plus') as SubscriptionPlanTier;
-      const config = await SubscriptionService.getPlanConfig('UK', validTier);
+      const config = await SubscriptionService.getPlanConfig(mandateMarket, validTier);
       if (config.isActive === false) {
         return res.status(400).json({
           success: false,
@@ -692,8 +707,8 @@ export class SubscriptionController {
 
       if (subscription) {
         subscription.planTier = validTier;
-        subscription.market = 'UK';
-        subscription.currency = 'GBP';
+        subscription.market = mandateMarket;
+        subscription.currency = config.currency;
         subscription.monthlyFee = config.monthlyFee;
         subscription.status = 'pending_verification';
         subscription.paymentProvider = 'bachs';
@@ -721,8 +736,8 @@ export class SubscriptionController {
         subscription = await OutletSubscription.create({
           restaurantId,
           planTier: validTier,
-          market: 'UK',
-          currency: 'GBP',
+          market: mandateMarket,
+          currency: config.currency,
           monthlyFee: config.monthlyFee,
           status: 'pending_verification',
           startDate: now,
@@ -763,8 +778,10 @@ export class SubscriptionController {
           mandateReference,
           sortCode: formattedSortCode,
           accountNumberMasked,
-          planName: validTier === 'unlimited' ? 'Unlimited (0% Commission)' : 'Plus (5% Commission)',
-          amountFormatted: `£${config.monthlyFee}`,
+          planName: `${validTier === 'unlimited' ? 'Unlimited' : 'Plus'} (${Math.round(
+            (config.commissionRate || 0) * 100
+          )}% Commission)`,
+          amountFormatted: `${config.currency === 'EUR' ? '€' : '£'}${config.monthlyFee}`,
         });
       }
 
@@ -772,7 +789,7 @@ export class SubscriptionController {
       if (ownerUser?._id) {
         await notificationService.sendNotification(
           ownerUser._id.toString(),
-          'UK Direct Debit Mandate Registered 📋',
+          `${isUkOutlet ? 'UK' : 'Italy/SEPA'} Direct Debit Mandate Registered 📋`,
           `Mandate ${mandateReference} for ${restaurant.name} has been submitted for compliance verification.`,
           {
             type: 'bacs_mandate_submitted',
@@ -784,7 +801,7 @@ export class SubscriptionController {
 
       return res.status(200).json({
         success: true,
-        message: 'UK Direct Debit instruction submitted successfully. Verification is pending.',
+        message: 'Direct Debit instruction submitted successfully. Verification is pending.',
         mandate: {
           mandateReference,
           status: 'pending_verification',
@@ -801,7 +818,7 @@ export class SubscriptionController {
       logger.error(`[setupBacsDirectDebit] Error: ${error.stack || error.message}`);
       return res.status(500).json({
         success: false,
-        message: error.message || 'Failed to submit UK Direct Debit instruction',
+        message: error.message || 'Failed to submit Direct Debit instruction',
       });
     }
   }

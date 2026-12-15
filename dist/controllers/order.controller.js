@@ -272,7 +272,7 @@ class OrderController {
          */
         this.placeMultiOutletOrder = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const body = req.body || {};
-            const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType } = body;
+            const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode } = body;
             if (!subOrders || !Array.isArray(subOrders) || subOrders.length === 0) {
                 throw new appError_1.default('subOrders array is required for multi-outlet checkout', 400);
             }
@@ -286,6 +286,7 @@ class OrderController {
                 deliveryNotes,
                 tipAmount: Number(tipAmount) || 0,
                 orderType,
+                promoCode,
             });
             res.status(201).json({
                 status: 'success',
@@ -300,29 +301,25 @@ class OrderController {
             res.status(200).json({
                 status: 'success',
                 data: {
-                    deliveryBaseFee: setting?.deliveryBaseFee ?? 500,
-                    deliveryFeePerKm: setting?.deliveryFeePerKm ?? 100,
+                    deliveryBaseFee: setting?.deliveryBaseFee ?? 0,
+                    deliveryFeePerKm: setting?.deliveryFeePerKm ?? 0,
                     deliveryFeeCalculationMode: setting?.deliveryFeeCalculationMode ?? 'dynamic_distance',
-                    fixedDeliveryFee: setting?.fixedDeliveryFee ?? 500,
-                    serviceFee: setting?.serviceFee ?? 170,
-                    smallOrderFee: setting?.smallOrderFee ?? 150,
-                    smallOrderFeeThreshold: setting?.smallOrderFeeThreshold ?? 1000,
+                    fixedDeliveryFee: setting?.fixedDeliveryFee ?? 0,
+                    serviceFee: setting?.serviceFee ?? 0,
+                    smallOrderFee: setting?.smallOrderFee ?? 0,
+                    smallOrderFeeThreshold: setting?.smallOrderFeeThreshold ?? 0,
                     batchPickupThresholdKm: setting?.batchPickupThresholdKm ?? 3.0,
-                    multiOutletExtraStopFee: setting?.multiOutletExtraStopFee ?? 300,
+                    multiOutletExtraStopFee: setting?.multiOutletExtraStopFee ?? 0,
                     maxDeliveryDistance: setting?.maxDeliveryDistance ?? 15,
                     firstBiteEnabled: (setting?.firstBiteEnabled === true) || (String(process.env.FIRST_BITE_FREE_ORDER_ENABLED || '').trim().toLowerCase().replace(/['"]/g, '') === 'true'),
                     firstBiteCampaignTitle: setting?.firstBiteCampaignTitle || 'Your First Bite is on Us',
                     firstBiteDescription: setting?.firstBiteDescription || 'Enjoy your first meal on us as a welcome gift from Go-Eat!',
                     firstBiteIsTotallyFree: setting?.firstBiteIsTotallyFree !== false,
-                    firstBiteMaxFreeAmount: setting?.firstBiteMaxFreeAmount ?? 3000,
-                    enableFreeDeliveryTiers: setting?.enableFreeDeliveryTiers ?? true,
-                    freeDeliveryTiers: setting?.freeDeliveryTiers || [
-                        { maxDistanceKm: 2, minBasketAmount: 10000 },
-                        { maxDistanceKm: 3, minBasketAmount: 15000 },
-                        { maxDistanceKm: 5, minBasketAmount: 20000 },
-                    ],
+                    firstBiteMaxFreeAmount: setting?.firstBiteMaxFreeAmount ?? 0,
+                    enableFreeDeliveryTiers: setting?.enableFreeDeliveryTiers ?? false,
+                    freeDeliveryTiers: setting?.freeDeliveryTiers || [],
                     enableExpressDelivery: setting?.enableExpressDelivery ?? true,
-                    expressDeliverySurcharge: setting?.expressDeliverySurcharge ?? 800,
+                    expressDeliverySurcharge: setting?.expressDeliverySurcharge ?? 0,
                 },
             });
         });

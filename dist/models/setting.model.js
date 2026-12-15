@@ -41,22 +41,54 @@ const settingSchema = new mongoose_1.Schema({
     maxDeliveryDistance: { type: Number, default: 15 },
     maintenanceMode: { type: Boolean, default: false },
     enableNotifications: { type: Boolean, default: true },
-    minOrderAmount: { type: Number, default: 500 },
-    deliveryBaseFee: { type: Number, default: 500 },
-    deliveryFeePerKm: { type: Number, default: 100 },
+    minOrderAmount: { type: Number, default: 0 },
+    ngnPerGbp: { type: Number, default: 0 },
+    ngnPerEur: { type: Number, default: 0 },
+    ngnPerUsd: { type: Number, default: 0 },
+    listingLimitPayg: { type: Number, default: 1000 },
+    listingLimitPlus: { type: Number, default: 5000 },
+    listingLimitUnlimited: { type: Number, default: 0 },
+    foundingPartnerDefaultMonths: { type: Number, default: 3 },
+    subscriptionPlans: {
+        type: [
+            {
+                market: { type: String, enum: ['NG', 'UK', 'EU'], required: true },
+                currency: { type: String, enum: ['NGN', 'GBP', 'EUR'], required: true },
+                tier: { type: String, enum: ['payg', 'plus', 'unlimited'], required: true },
+                monthlyFee: { type: Number, default: 0, min: 0 },
+                commissionRate: { type: Number, default: 0, min: 0 },
+                foodSalesThreshold: { type: Number, default: 0, min: 0 },
+                aboveThresholdRate: { type: Number, default: 0, min: 0 },
+                isActive: { type: Boolean, default: true },
+            },
+        ],
+        default: [
+            { market: 'NG', currency: 'NGN', tier: 'payg', monthlyFee: 0, commissionRate: 0.15, foodSalesThreshold: 0, aboveThresholdRate: 0.15, isActive: true },
+            { market: 'NG', currency: 'NGN', tier: 'plus', monthlyFee: 69000, commissionRate: 0.05, foodSalesThreshold: 0, aboveThresholdRate: 0.05, isActive: true },
+            { market: 'NG', currency: 'NGN', tier: 'unlimited', monthlyFee: 139000, commissionRate: 0, foodSalesThreshold: 500000, aboveThresholdRate: 0.08, isActive: true },
+            { market: 'UK', currency: 'GBP', tier: 'payg', monthlyFee: 0, commissionRate: 0.15, foodSalesThreshold: 0, aboveThresholdRate: 0.15, isActive: true },
+            { market: 'UK', currency: 'GBP', tier: 'plus', monthlyFee: 49, commissionRate: 0.05, foodSalesThreshold: 0, aboveThresholdRate: 0.05, isActive: true },
+            { market: 'UK', currency: 'GBP', tier: 'unlimited', monthlyFee: 99, commissionRate: 0, foodSalesThreshold: 2000, aboveThresholdRate: 0.08, isActive: true },
+            { market: 'EU', currency: 'EUR', tier: 'payg', monthlyFee: 0, commissionRate: 0.15, foodSalesThreshold: 0, aboveThresholdRate: 0.15, isActive: true },
+            { market: 'EU', currency: 'EUR', tier: 'plus', monthlyFee: 49, commissionRate: 0.05, foodSalesThreshold: 0, aboveThresholdRate: 0.05, isActive: true },
+            { market: 'EU', currency: 'EUR', tier: 'unlimited', monthlyFee: 99, commissionRate: 0, foodSalesThreshold: 2000, aboveThresholdRate: 0.08, isActive: true },
+        ],
+    },
+    deliveryBaseFee: { type: Number, default: 0 },
+    deliveryFeePerKm: { type: Number, default: 0 },
     deliveryFeeCalculationMode: {
         type: String,
         enum: ['dynamic_distance', 'fixed'],
         default: 'dynamic_distance',
     },
-    fixedDeliveryFee: { type: Number, default: 500 },
-    serviceFee: { type: Number, default: 170 },
-    smallOrderFee: { type: Number, default: 150 },
-    smallOrderFeeThreshold: { type: Number, default: 1000 },
+    fixedDeliveryFee: { type: Number, default: 0 },
+    serviceFee: { type: Number, default: 0 },
+    smallOrderFee: { type: Number, default: 0 },
+    smallOrderFeeThreshold: { type: Number, default: 0 },
     batchPickupThresholdKm: { type: Number, default: 3.0 },
-    multiOutletExtraStopFee: { type: Number, default: 300 },
-    riderBasePayout: { type: Number, default: 400 },
-    riderPerKmPayout: { type: Number, default: 80 },
+    multiOutletExtraStopFee: { type: Number, default: 0 },
+    riderBasePayout: { type: Number, default: 0 },
+    riderPerKmPayout: { type: Number, default: 0 },
     riderPayoutSchedule: {
         type: String,
         enum: ['daily', 'weekly'],
@@ -162,12 +194,12 @@ const settingSchema = new mongoose_1.Schema({
     },
     firstBiteMaxFreeAmount: {
         type: Number,
-        default: 3000,
+        default: 0,
     },
     // Free Delivery Distance & Basket Threshold Tier Structure
     enableFreeDeliveryTiers: {
         type: Boolean,
-        default: true,
+        default: false,
     },
     freeDeliveryTiers: {
         type: [
@@ -176,11 +208,7 @@ const settingSchema = new mongoose_1.Schema({
                 minBasketAmount: { type: Number, required: true },
             },
         ],
-        default: [
-            { maxDistanceKm: 2, minBasketAmount: 10000 },
-            { maxDistanceKm: 3, minBasketAmount: 15000 },
-            { maxDistanceKm: 5, minBasketAmount: 20000 },
-        ],
+        default: [],
     },
     // Express / Priority Delivery
     enableExpressDelivery: {
@@ -189,7 +217,7 @@ const settingSchema = new mongoose_1.Schema({
     },
     expressDeliverySurcharge: {
         type: Number,
-        default: 800,
+        default: 0,
     },
     // Rider Payout Policy Controls
     maxWeeklyWithdrawals: {

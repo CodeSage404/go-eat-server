@@ -76,6 +76,16 @@ const foodItemSchema = new mongoose_1.Schema({
         type: Boolean,
         default: true,
     },
+    isListed: {
+        type: Boolean,
+        default: true,
+        index: true,
+    },
+    listingHiddenReason: {
+        type: String,
+        enum: ['seller', 'allowance', null],
+        default: null,
+    },
     isVegetarian: {
         type: Boolean,
         default: false,

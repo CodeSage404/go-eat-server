@@ -190,7 +190,9 @@ class MenuController {
         });
         this.getAllFoodItems = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const { category, restaurant, search, isAvailable } = req.query;
-            const query = { isAvailable: isAvailable !== 'false' };
+            // Products hidden by the seller or by the subscription listing allowance are
+            // not shown on the storefront, but remain in the seller's dashboard.
+            const query = { isAvailable: isAvailable !== 'false', isListed: { $ne: false } };
             if (restaurant) {
                 query.restaurant = restaurant;
             }

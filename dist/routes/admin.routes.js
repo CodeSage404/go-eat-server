@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const admin_controller_1 = __importDefault(require("../controllers/admin.controller"));
+const foundingPartner_controller_1 = __importDefault(require("../controllers/foundingPartner.controller"));
 const promoBanner_controller_1 = __importDefault(require("../controllers/promoBanner.controller"));
 const upload_1 = require("../utils/upload");
 const auth_middleware_1 = require("../middleware/auth.middleware");
@@ -602,7 +603,11 @@ router.get('/restaurants/:id', (0, auth_middleware_1.checkPermission)('restauran
  *       404:
  *         description: Restaurant not found
  */
-router.patch('/restaurants/:id', (0, auth_middleware_1.checkPermission)('restaurants.crud'), admin_controller_1.default.updateRestaurantDetails);
+router.patch('/restaurants/:id', (0, auth_middleware_1.checkPermission)('restaurants.crud'), upload_1.upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+    { name: 'ownerImage', maxCount: 1 },
+]), admin_controller_1.default.updateRestaurantDetails);
 /**
  * @openapi
  * /api/v1/admin/restaurants/{id}/orders:
@@ -1684,4 +1689,9 @@ router.get('/settings', (0, auth_middleware_1.checkPermission)(), admin_controll
  *         description: Settings updated
  */
 router.patch('/settings', (0, auth_middleware_1.checkPermission)(), admin_controller_1.default.updateSettings);
+// Founding Partners Programme controls
+router.get('/restaurants/:id/founding-partner', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.getStatus);
+router.post('/restaurants/:id/founding-partner/activate', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.activate);
+router.post('/restaurants/:id/founding-partner/extend', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.extend);
+router.post('/restaurants/:id/founding-partner/end', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.end);
 exports.default = router;

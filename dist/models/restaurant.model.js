@@ -64,6 +64,16 @@ const restaurantSchema = new mongoose_1.Schema({
         zipCode: { type: String, required: true },
         country: { type: String },
         countryCode: { type: String },
+        // UK / Italy detailed address fields
+        postcode: { type: String, default: '' },
+        flatUnit: { type: String, default: '' },
+        buildingName: { type: String, default: '' },
+        houseNumber: { type: String, default: '' },
+        area: { type: String, default: '' },
+        county: { type: String, default: '' },
+        region: { type: String, default: '' },
+        landmark: { type: String, default: '' },
+        collectionInstructions: { type: String, default: '' },
     },
     country: {
         type: String,
@@ -408,6 +418,29 @@ const restaurantSchema = new mongoose_1.Schema({
     foundingPartnerOfferExpiresAt: {
         type: Date,
     },
+    foundingPartnerStartedAt: {
+        type: Date,
+    },
+    foundingPartnerExpiryNoticeSentAt: {
+        type: Date,
+    },
+    foundingPartnerHistory: [
+        {
+            action: {
+                type: String,
+                enum: ['activated', 'extended', 'ended', 'expired'],
+                required: true,
+            },
+            at: { type: Date, default: Date.now },
+            by: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User' },
+            byName: { type: String },
+            days: { type: Number },
+            months: { type: Number },
+            previousExpiry: { type: Date },
+            newExpiry: { type: Date },
+            note: { type: String },
+        },
+    ],
     autoAcceptOrders: {
         type: Boolean,
         default: false,

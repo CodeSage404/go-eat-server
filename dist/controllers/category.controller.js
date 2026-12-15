@@ -42,9 +42,45 @@ const appError_1 = __importDefault(require("../utils/appError"));
 const category_model_1 = __importDefault(require("../models/category.model"));
 const foodItem_model_1 = __importDefault(require("../models/foodItem.model"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
+const role_model_1 = __importDefault(require("../models/role.model"));
+const categoryTombstone_model_1 = __importDefault(require("../models/categoryTombstone.model"));
 const user_model_1 = require("../models/user.model");
 const locationResolver_1 = require("../utils/locationResolver");
 const security_util_1 = require("../utils/security.util");
+/**
+ * Names that were previously shipped as hardcoded "menu presets" in the admin
+ * and in the server constants. They are no longer seeded, and this list lets an
+ * admin purge the rows that were created from them before this change.
+ */
+const PRESET_MENU_SECTION_NAMES = [
+    'Starters', 'Main Meals', 'Desserts', 'Drinks', 'Breakfast', 'Kids Meals', 'Vegan', 'Vegetarian', 'Combos',
+    'Soup', 'Spring Rolls', 'Chicken Wings', 'Salad', 'Small Chops', 'Pepper Soup', 'Asun', 'Samosa',
+    'Rice', 'Pasta', 'Pizza', 'Burgers', 'Shawarma', 'Sandwiches', 'Swallow', 'Local Dishes', 'Seafood', 'Grills',
+    'Cake', 'Ice Cream', 'Cheesecake', 'Doughnuts', 'Fruit', 'Parfait', 'Waffles',
+    'Soft Drinks', 'Juice', 'Smoothies', 'Coffee', 'Tea', 'Milkshake', 'Energy Drinks', 'Cocktails', 'Water',
+    'Pancakes', 'Eggs & Toast', 'Oatmeal', 'Akara & Pap', 'Yam & Egg',
+    'Chicken Nuggets', 'Mini Burger', 'Mini Pizza', 'Fries & Sausage',
+    'Vegan Salad', 'Plant-based Wrap', 'Vegan Rice', 'Stir Fry Veggies',
+    'Veggie Pizza', 'Veggie Pasta', 'Veggie Burger',
+    'Family Pack', 'Couple Combo', 'Lunch Special', 'Meal Deal',
+    'Skewers & Grills', 'Fried Bites', 'Staple Bites', 'Street Meals', 'Refreshments',
+    'Beef Suya', 'Chicken Suya', 'Ram Suya', 'Kidney/Gizzard', 'Turkey Wings', 'Grilled Catfish',
+    'Puff Puff', 'Akara', 'Chin Chin', 'Buns', 'Yam Balls', 'Plantain Chips',
+    'Roasted Plantain (Bole)', 'Roasted Corn', 'Roasted Yam', 'Fried Sweet Potato',
+    'Moi Moi', 'Masa', 'Nkwobi', 'Abacha', 'Asun Bowl', 'Ewa Agoyin',
+    'Zobo', 'Kunu', 'Soba', 'Fresh Palm Wine', 'Chilled Drinks', 'Tiger Nut Milk',
+    'Fresh Produce', 'Meat & Poultry', 'Fish & Seafood', 'Dairy & Eggs', 'Bakery', 'Frozen Foods', 'Snacks',
+    'Pantry', 'Baby Products', 'Household', 'Cleaning Supplies',
+    'Vegetables', 'Fruits', 'Herbs', 'Tubers & Roots', 'Peppers & Tomatoes',
+    'Beef', 'Chicken', 'Goat Meat', 'Turkey', 'Lamb', 'Fresh Fish', 'Smoked Fish', 'Shrimps & Prawns', 'Stockfish', 'Crayfish',
+    'Milk', 'Cheese', 'Butter', 'Yogurt', 'Eggs', 'Bread', 'Pastries', 'Biscuits',
+    'Frozen Vegetables', 'Frozen Poultry', 'Frozen Seafood', 'Chips & Crisps', 'Nuts & Seeds', 'Popcorn', 'Chocolates',
+    'Carbonated Drinks', 'Juices', 'Malt Drinks', 'Wines & Spirits', 'Beans', 'Flour', 'Oil', 'Noodles', 'Spices & Seasoning', 'Sugar & Salt',
+    'Baby Formula', 'Diapers & Wipes', 'Baby Cereals', 'Baby Toiletries',
+    'Paper Towels', 'Foil & Wrap', 'Batteries', 'Light Bulbs',
+    'Detergents', 'Bleach & Disinfectants', 'Dishwashing Liquids', 'Air Fresheners',
+];
+const PRESET_SPECIALTY_CODES = ['SPECIALTY_HEALTH', 'SPECIALTY_PET', 'SPECIALTY_FLOWER'];
 class CategoryController {
     constructor() {
         /**
@@ -53,10 +89,13 @@ class CategoryController {
          */
         this.getAllCategories = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const { country, countryCode } = (0, locationResolver_1.resolveRequestLocation)(req);
-            const { restaurant, onlyMine, sellingModel, parentId, isSystemPermanent, includeCounts } = req.query;
+            const { restaurant, onlyMine, sellingModel, parentId, isSystemPermanent, categoryKind, includeCounts } = req.query;
             let filter = {};
             if (sellingModel) {
                 filter.sellingModel = sellingModel;
+            }
+            if (categoryKind === 'OUTLET' || categoryKind === 'MENU') {
+                filter.categoryKind = categoryKind;
             }
             if (parentId !== undefined) {
                 if (parentId === 'null' || parentId === 'root') {
@@ -441,21 +480,12 @@ class CategoryController {
             if (!targetCategory) {
                 throw new appError_1.default('Category not found with that ID', 404);
             }
-            if (targetCategory.isSystemPermanent) {
-                throw new appError_1.default('Permanent system categories cannot be deleted. You can deactivate them instead.', 400);
-            }
-            // Block deletion if any items are assigned to this category
-            const itemsCount = await foodItem_model_1.default.countDocuments({ category: req.params.id });
-            if (itemsCount > 0) {
-                throw new appError_1.default(`Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please deactivate or reassign them first.`, 400);
-            }
-            // Block deletion if any subcategories are linked
-            const subCatsCount = await category_model_1.default.countDocuments({ parentId: req.params.id });
-            if (subCatsCount > 0) {
-                throw new appError_1.default(`Category cannot be deleted because it has ${subCatsCount} child subcategories. Please reassign or delete subcategories first.`, 400);
-            }
+            const isPermanent = Boolean(targetCategory.isSystemPermanent);
             const user = req.user;
             if (user && user.role === user_model_1.UserRole.VENDOR) {
+                if (isPermanent) {
+                    throw new appError_1.default('Only an administrator can delete a permanent outlet category.', 403);
+                }
                 const vendorRest = await restaurant_model_1.default.findOne({ owner: user._id });
                 const vendorRestId = vendorRest?._id?.toString();
                 const catRestId = targetCategory.restaurant?.toString();
@@ -463,10 +493,96 @@ class CategoryController {
                     throw new appError_1.default('You do not have permission to delete this category. Vendors can only delete categories created by their outlet.', 403);
                 }
             }
+            // Permanent outlet categories are deletable by the main admin, or by an
+            // admin whose assigned role carries the category management permission.
+            if (isPermanent && user && user.role === user_model_1.UserRole.ADMIN) {
+                const isSuperAdmin = !user.customRole || user.customRole === 'super-admin';
+                if (!isSuperAdmin) {
+                    const rolePerm = await role_model_1.default.findOne({
+                        roleName: String(user.customRole).toLowerCase(),
+                    });
+                    if (!rolePerm || !rolePerm.permissions.includes('restaurants.crud')) {
+                        throw new appError_1.default('You do not have permission to delete a permanent category. Ask a Super Admin for category management access.', 403);
+                    }
+                }
+            }
+            // Admins may delete a category no matter what it holds: its items and its
+            // subcategories (with their items) are removed together with it.
+            const isVendor = user?.role === user_model_1.UserRole.VENDOR;
+            const children = await category_model_1.default.find({ parentId: req.params.id }).select('_id name');
+            const categoryIds = [targetCategory._id, ...children.map((c) => c._id)];
+            // Vendors keep the safety rail: they must clear their own items first.
+            if (isVendor) {
+                const itemsCount = await foodItem_model_1.default.countDocuments({ category: { $in: categoryIds } });
+                if (itemsCount > 0) {
+                    throw new appError_1.default(`Category cannot be deleted because it is assigned to ${itemsCount} menu or retail item(s). Please move or delete those items first.`, 400);
+                }
+            }
+            await foodItem_model_1.default.deleteMany({ category: { $in: categoryIds } });
+            if (children.length > 0) {
+                await category_model_1.default.deleteMany({ _id: { $in: children.map((c) => c._id) } });
+            }
+            // Remember the removal so the boot-time seeder does not recreate it.
+            if (isPermanent && targetCategory.systemCode) {
+                await categoryTombstone_model_1.default.updateOne({ systemCode: targetCategory.systemCode }, { $set: { name: targetCategory.name, deletedAt: new Date() } }, { upsert: true });
+            }
             await category_model_1.default.findByIdAndDelete(req.params.id);
-            res.status(204).json({
+            res.status(200).json({
                 status: 'success',
-                data: null,
+                message: 'Category deleted successfully.',
+                data: { deletedSubcategories: children.length },
+            });
+        });
+        /**
+         * Remove the menu sections/subcategories that used to be shipped as presets.
+         * Only untouched rows are removed: categories with menu items, child
+         * categories, or an owning partner are reported and kept.
+         */
+        this.purgePresetCategories = (0, catchAsync_1.catchAsync)(async (_req, res) => {
+            const deleted = [];
+            const kept = [];
+            const hasItems = async (id) => {
+                const [items, children] = await Promise.all([
+                    foodItem_model_1.default.countDocuments({ category: id }),
+                    category_model_1.default.countDocuments({ parentId: id }),
+                ]);
+                return { items, children };
+            };
+            // 1. Former permanent specialty children (Health & Wellness, Pet Shop, Flower Shop)
+            const seededSubcats = await category_model_1.default.find({ systemCode: { $in: PRESET_SPECIALTY_CODES } });
+            for (const cat of seededSubcats) {
+                const { items, children } = await hasItems(cat._id);
+                if (items > 0 || children > 0) {
+                    kept.push({ name: cat.name, reason: `${items} item(s), ${children} subcategory(ies) attached` });
+                    continue;
+                }
+                await category_model_1.default.findByIdAndDelete(cat._id);
+                deleted.push(cat.name);
+            }
+            // 2. Previously preset menu sections/subcategories that were never used
+            const nameMatchers = PRESET_MENU_SECTION_NAMES.map((n) => new RegExp(`^${(0, security_util_1.escapeRegex)(n)}$`, 'i'));
+            const candidates = await category_model_1.default.find({
+                name: { $in: nameMatchers },
+                isSystemPermanent: { $ne: true },
+                $and: [
+                    { $or: [{ restaurant: { $exists: false } }, { restaurant: null }] },
+                ],
+            });
+            for (const cat of candidates) {
+                const { items, children } = await hasItems(cat._id);
+                if (items > 0 || children > 0) {
+                    kept.push({ name: cat.name, reason: `${items} item(s), ${children} subcategory(ies) attached` });
+                    continue;
+                }
+                await category_model_1.default.findByIdAndDelete(cat._id);
+                deleted.push(cat.name);
+            }
+            res.status(200).json({
+                status: 'success',
+                message: deleted.length
+                    ? `Removed ${deleted.length} unused preset menu categories. ${kept.length} were kept because they are in use.`
+                    : 'No unused preset menu categories were found.',
+                data: { deleted, kept },
             });
         });
         /**

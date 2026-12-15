@@ -34,6 +34,7 @@ const upload_routes_1 = __importDefault(require("./routes/upload.routes"));
 const upload_1 = require("./utils/upload");
 const wallet_routes_1 = __importDefault(require("./routes/wallet.routes"));
 const admin_routes_1 = __importDefault(require("./routes/admin.routes"));
+const foundingPartner_routes_1 = __importDefault(require("./routes/foundingPartner.routes"));
 const location_routes_1 = __importDefault(require("./routes/location.routes"));
 const category_routes_1 = __importDefault(require("./routes/category.routes"));
 const food_item_routes_1 = __importDefault(require("./routes/food-item.routes"));
@@ -56,6 +57,7 @@ const securityReport_routes_1 = __importDefault(require("./routes/securityReport
 const catalogImport_routes_1 = __importDefault(require("./routes/catalogImport.routes"));
 const legalDocument_routes_1 = __importDefault(require("./routes/legalDocument.routes"));
 const activity_service_1 = __importDefault(require("./services/activity.service"));
+const foundingPartner_service_1 = __importDefault(require("./services/foundingPartner.service"));
 const marketing_service_1 = __importDefault(require("./services/marketing.service"));
 const accountDeletion_service_1 = __importDefault(require("./services/accountDeletion.service"));
 const keepAlive_1 = require("./utils/keepAlive");
@@ -67,6 +69,8 @@ class App {
         this.app = (0, express_1.default)();
         this.server = http_1.default.createServer(this.app);
         const defaultAllowedOrigins = [
+            // Apple posts the Sign in with Apple callback (response_mode=form_post) from this origin
+            'https://appleid.apple.com',
             'https://goeatone.com',
             'https://www.goeatone.com',
             'https://api.goeatone.com',
@@ -87,6 +91,11 @@ class App {
             // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
             if (!origin)
                 return true;
+            // Sign in with Apple posts its form_post callback from appleid.apple.com.
+            // Always allow it, even when ALLOWED_ORIGINS overrides the defaults.
+            if (origin === 'https://appleid.apple.com') {
+                return true;
+            }
             if (allowedOrigins.includes(origin)) {
                 return true;
             }
@@ -121,6 +130,7 @@ class App {
         this.sockets();
         this.handleErrors();
         activity_service_1.default.startInactivityCron();
+        foundingPartner_service_1.default.startExpiryCron();
         marketing_service_1.default.startCampaignCron();
         accountDeletion_service_1.default.startDeletionCron();
     }
@@ -223,6 +233,7 @@ class App {
         this.app.use('/api/v1/upload', upload_routes_1.default);
         this.app.use('/api/v1/wallets', wallet_routes_1.default);
         this.app.use('/api/v1/admin', admin_routes_1.default);
+        this.app.use('/api/v1/founding-partner', foundingPartner_routes_1.default);
         this.app.use('/api/v1/location', location_routes_1.default);
         this.app.use('/api/v1/categories', category_routes_1.default);
         this.app.use('/api/v1/food-items', food_item_routes_1.default);

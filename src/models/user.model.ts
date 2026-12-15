@@ -314,7 +314,7 @@ const userSchema = new Schema<IUser>(
     },
     country: {
       type: String,
-      enum: ['Nigeria', 'Italy', 'UK', 'Other'],
+      enum: ['Nigeria', 'Italy', 'UK', 'United Kingdom', 'Other'],
       default: 'Nigeria',
     },
     countryCode: {
@@ -448,7 +448,7 @@ userSchema.pre('save', async function () {
   if (this.country) {
     this.isNigeria = (this.country === 'Nigeria');
     this.isItaly = (this.country === 'Italy');
-    this.isUk = (this.country === 'UK');
+    this.isUk = (this.country === 'UK' || this.country === 'United Kingdom');
   }
   if (!this.referralCode) {
     const randomHex = crypto.randomBytes(3).toString('hex').toUpperCase();

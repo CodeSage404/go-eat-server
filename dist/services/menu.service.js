@@ -25,7 +25,7 @@ class MenuService {
         return await foodItem_model_1.default.create(data);
     }
     async getFoodItemsByCategory(categoryId) {
-        return await foodItem_model_1.default.find({ category: categoryId, isAvailable: true });
+        return await foodItem_model_1.default.find({ category: categoryId, isAvailable: true, isListed: { $ne: false } });
     }
     async getFullMenu(restaurantId) {
         // Get custom categories owned by the restaurant

@@ -22,6 +22,23 @@ export interface IPartnerApplication extends Document {
   email: string;
   phoneNumber: string;
   city?: string;
+  country?: string;
+  countryCode?: string;
+  addressDetails?: {
+    postcode?: string;
+    flatUnit?: string;
+    buildingName?: string;
+    houseNumber?: string;
+    area?: string;
+    county?: string;
+    region?: string;
+    landmark?: string;
+    collectionInstructions?: string;
+  };
+  businessPhone?: string;
+  mobileNumber?: string;
+  whatsappNumber?: string;
+  businessEmail?: string;
   applicationType?: 'quick' | 'full';
   hasAccessGranted?: boolean;
   documents?: IPartnerDocuments;
@@ -90,6 +107,49 @@ const partnerApplicationSchema = new Schema<IPartnerApplication>(
     city: {
       type: String,
       trim: true,
+      default: '',
+    },
+    country: {
+      type: String,
+      trim: true,
+      default: 'Nigeria',
+    },
+    countryCode: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: 'NG',
+    },
+    addressDetails: {
+      postcode: { type: String, trim: true, default: '' },
+      flatUnit: { type: String, trim: true, default: '' },
+      buildingName: { type: String, trim: true, default: '' },
+      houseNumber: { type: String, trim: true, default: '' },
+      area: { type: String, trim: true, default: '' },
+      county: { type: String, trim: true, default: '' },
+      region: { type: String, trim: true, default: '' },
+      landmark: { type: String, trim: true, default: '' },
+      collectionInstructions: { type: String, trim: true, default: '' },
+    },
+    businessPhone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    mobileNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    whatsappNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    businessEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
       default: '',
     },
     applicationType: {
