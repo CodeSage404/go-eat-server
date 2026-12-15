@@ -7,6 +7,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { appleService } from './apple.service';
 import emailService from './email.service';
 import activityService, { DeviceInfo } from './activity.service';
+import referralService from './referral.service';
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -74,14 +75,11 @@ class AuthService {
 
     const user = await User.create(cleanData);
 
-    if (user.referredBy) {
+    if (user.referredBy || (user as any).referralMarketer) {
       try {
-        await User.findByIdAndUpdate(user.referredBy, {
-          $inc: { referralCount: 1, referralEarnings: 500 }
-        });
-        logger.info(`🎁 Referral bonus applied to referrer: ${user.referredBy}`);
+        await referralService.createReferralRecord(user);
       } catch (err) {
-        logger.error(`Failed to update referrer count:`, err);
+        logger.error(`Failed to record referral:`, err);
       }
     }
 

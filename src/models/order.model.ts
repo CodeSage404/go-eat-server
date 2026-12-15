@@ -65,6 +65,7 @@ export interface IOrder extends Document {
   courierEarnings?: number;
   deliveryFee: number;
   serviceFee?: number;
+  smallOrderFee?: number;
   isExpressDelivery?: boolean;
   expressDeliveryFee?: number;
   isFreeDeliveryTierApplied?: boolean;
@@ -83,6 +84,20 @@ export interface IOrder extends Document {
   splitDelivery?: boolean;
   tipAmount?: number;
   orderType?: 'delivery' | 'pickup';
+  deliveryOption?: 'standard' | 'chef_self' | 'gate_collection' | 'designated_collection';
+  isHomeChefOrder?: boolean;
+  collectionPoint?: {
+    label?: string;
+    address?: string;
+    instructions?: string;
+    coordinates?: [number, number];
+  };
+  collectionPin?: string;
+  collectionPinVerified?: boolean;
+  collectionPinVerifiedAt?: Date;
+  taxRate?: number;
+  taxLabel?: string;
+  taxAmount?: number;
   deliveryAddress: {
     street?: string;
     building?: string;
@@ -220,6 +235,10 @@ const orderSchema = new Schema<IOrder>(
       type: Number,
       default: 0,
     },
+    smallOrderFee: {
+      type: Number,
+      default: 0,
+    },
     isExpressDelivery: {
       type: Boolean,
       default: false,
@@ -292,6 +311,27 @@ const orderSchema = new Schema<IOrder>(
       enum: ['delivery', 'pickup'],
       default: 'delivery',
     },
+    deliveryOption: {
+      type: String,
+      enum: ['standard', 'chef_self', 'gate_collection', 'designated_collection'],
+      default: 'standard',
+    },
+    isHomeChefOrder: {
+      type: Boolean,
+      default: false,
+    },
+    collectionPoint: {
+      label: { type: String, trim: true },
+      address: { type: String, trim: true },
+      instructions: { type: String, trim: true },
+      coordinates: { type: [Number], default: undefined },
+    },
+    collectionPin: { type: String, trim: true },
+    collectionPinVerified: { type: Boolean, default: false },
+    collectionPinVerifiedAt: { type: Date },
+    taxRate: { type: Number, default: 0 },
+    taxLabel: { type: String, default: 'VAT' },
+    taxAmount: { type: Number, default: 0 },
     deliveryAddress: {
       street: { type: String, default: '' },
       building: { type: String, default: '' },

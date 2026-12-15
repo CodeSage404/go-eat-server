@@ -26,6 +26,7 @@ import marketingService from '../services/marketing.service';
 import emailUtil from '../utils/email.util';
 import { sendSMS } from '../utils/sms.util';
 import logger from '../utils/logger';
+import referralService from '../services/referral.service';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
 import { escapeRegex } from '../utils/security.util';
@@ -206,6 +207,10 @@ class AdminController {
       throw new AppError('User not found', 404);
     }
 
+    if (status === UserStatus.ACTIVE) {
+      referralService.qualifyReferral(user._id, 'activation', { reason: 'Account activated' }).catch(() => undefined);
+    }
+
     res.status(200).json({
       status: 'success',
       message: `User status successfully updated to ${status}`,
@@ -282,6 +287,10 @@ class AdminController {
 
     if (!restaurant) {
       throw new AppError('Restaurant not found', 404);
+    }
+
+    if (status === RestaurantStatus.ACTIVE && (restaurant as any).owner) {
+      referralService.qualifyReferral((restaurant as any).owner, 'activation', { reason: 'Outlet activated' }).catch(() => undefined);
     }
 
     res.status(200).json({
@@ -1971,6 +1980,8 @@ class AdminController {
       'firstBiteIsTotallyFree', 'firstBiteMaxFreeAmount',
       'enableFreeDeliveryTiers', 'freeDeliveryTiers',
       'enableExpressDelivery', 'expressDeliverySurcharge',
+      'enablePrivacyFirstDelivery',
+      'taxRates', 'referralPaymentRates',
       'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
       'enableStuartDelivery', 'stuartMode'
     ];

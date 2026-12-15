@@ -20,6 +20,7 @@ import AppError from '../utils/appError';
 import Wallet from '../models/wallet.model';
 import Transaction, { TransactionType, TransactionStatus } from '../models/transaction.model';
 import { APP_CONSTANTS, SOCKET_EVENTS } from '../types/constants';
+import referralService from './referral.service';
 
 const STUART_DISPATCH_LOCK_MS = 5 * 60 * 1000;
 const RIDER_DISPATCH_LOCK_MS = 2 * 60 * 1000;
@@ -243,6 +244,65 @@ class OrderService {
 
     data.serviceFee = serviceFee;
 
+    // Small-order fee (basket below the configured threshold)
+    const smallOrderThreshold = Number(setting?.smallOrderFeeThreshold) || 0;
+    const smallOrderFeeSetting = Number(setting?.smallOrderFee) || 0;
+    const appliedSmallOrderFee = !isPickup && smallOrderThreshold > 0 && computedFoodSubtotal < smallOrderThreshold
+      ? smallOrderFeeSetting
+      : 0;
+    data.smallOrderFee = appliedSmallOrderFee;
+
+    // Home Chef privacy-first delivery options
+    if ((restaurant as any).isHomeChef) {
+      data.isHomeChefOrder = true;
+      if (!isPickup) {
+        const profile: any = (restaurant as any).homeChefProfile || {};
+        const opts: any = profile.deliveryOptions || {};
+        const self: any = opts.selfDelivery || {};
+        const selfExpired = Boolean(self.insuranceExpiryDate && new Date(self.insuranceExpiryDate).getTime() < Date.now());
+        const selfUsable = Boolean(self.enabled) && !selfExpired;
+        const gateEnabled = Boolean(opts.gateCollection?.enabled);
+        const designatedEnabled = Boolean(opts.designatedCollection?.enabled && opts.designatedCollection?.address);
+
+        let option = String(data.deliveryOption || '');
+        if (!option || option === 'standard') {
+          option = designatedEnabled ? 'designated_collection' : gateEnabled ? 'gate_collection' : selfUsable ? 'chef_self' : 'standard';
+        }
+
+        if (option === 'chef_self') {
+          if (!selfUsable) {
+            throw new AppError('Chef self-delivery is not available for this kitchen right now.', 400);
+          }
+          if (Number(self.minOrderAmount) > 0 && computedFoodSubtotal < Number(self.minOrderAmount)) {
+            throw new AppError(`Chef self-delivery requires a minimum order of ${self.minOrderAmount}.`, 400);
+          }
+          if (Number(self.radiusKm) > 0 && finalDistKm > Number(self.radiusKm)) {
+            throw new AppError('Your address is outside this chef’s self-delivery radius. Please choose another delivery option.', 400);
+          }
+        } else if (option === 'gate_collection') {
+          if (!gateEnabled) {
+            throw new AppError('Gate collection is not available for this kitchen.', 400);
+          }
+        } else if (option === 'designated_collection') {
+          if (!designatedEnabled) {
+            throw new AppError('Designated collection is not available for this kitchen.', 400);
+          }
+          data.collectionPoint = {
+            label: opts.designatedCollection.pointLabel || 'Designated collection point',
+            address: opts.designatedCollection.address,
+            instructions: opts.designatedCollection.instructions || '',
+            coordinates: opts.designatedCollection.coordinates,
+          };
+        }
+        data.deliveryOption = (option as any) || 'standard';
+        if (!data.collectionPin) {
+          data.collectionPin = Math.floor(1000 + Math.random() * 9000).toString();
+        }
+      }
+    } else if (!data.deliveryOption) {
+      data.deliveryOption = 'standard';
+    }
+
     // Promotional voucher — validated and applied server-side so the amount charged
     // always matches the amount shown at checkout.
     let voucherDiscount = 0;
@@ -269,7 +329,7 @@ class OrderService {
       data.promoCode = promoCode;
     }
 
-    const standardTotal = computedFoodSubtotal + (data.deliveryFee || 0) + (data.serviceFee || 0) + (Number(data.tipAmount) || 0);
+    const standardTotal = computedFoodSubtotal + (data.deliveryFee || 0) + (data.serviceFee || 0) + (data.smallOrderFee || 0) + (Number(data.tipAmount) || 0);
 
     // ============================================================
     // "Your First Bite is on Us" Campaign Engine
@@ -783,6 +843,12 @@ class OrderService {
       await settlementService.processOrderAccepted(order);
     } else if (status === OrderStatus.DELIVERED || status === OrderStatus.COMPLETED) {
       await settlementService.processOrderCompleted(order);
+      try {
+        const customerId = (order.customer as any)?._id ? (order.customer as any)._id.toString() : order.customer?.toString();
+        if (customerId) await referralService.qualifyReferral(customerId, 'first_transaction');
+      } catch (refErr) {
+        logger.warn('Referral qualification failed:', refErr);
+      }
     } else if (
       status === OrderStatus.CANCELLED ||
       status === OrderStatus.CANCELLED_BY_CUSTOMER ||
@@ -1203,7 +1269,15 @@ class OrderService {
         );
 
         // Emit Real-time Socket Event for instantaneous offer modal popup
-        emitToUser(targetRider._id.toString(), 'NEW_DELIVERY_REQUEST', populatedOrder || order);
+        let offerPayload: any = populatedOrder || order;
+        try {
+          if (await this.isPrivacyFirstDeliveryEnabled()) {
+            offerPayload = this.maskOrderForRiderOffer(offerPayload);
+          }
+        } catch {
+          // fall back to sending the order
+        }
+        emitToUser(targetRider._id.toString(), 'NEW_DELIVERY_REQUEST', offerPayload);
       }
     } catch (err) {
       logger.error('Error notifying riders about available order:', err);
@@ -1250,6 +1324,70 @@ class OrderService {
         logger.error(`Failed to execute prep time alert for order #${shortId}:`, err);
       }
     }, delayMs);
+  }
+
+  /**
+   * Privacy-first delivery: true unless the admin turns it off.
+   */
+  async isPrivacyFirstDeliveryEnabled(): Promise<boolean> {
+    const setting = await Setting.findOne().select('enablePrivacyFirstDelivery');
+    return setting?.enablePrivacyFirstDelivery !== false;
+  }
+
+  /**
+   * Hide the customer's phone, email, exact drop-off address and delivery PIN
+   * from couriers until they accept the job.
+   */
+  maskOrderForRiderOffer(order: any): any {
+    const obj = typeof order?.toObject === 'function' ? order.toObject() : { ...(order || {}) };
+    if (obj.customer && typeof obj.customer === 'object') {
+      obj.customer = {
+        _id: obj.customer._id,
+        name: obj.customer.name,
+        profileImage: obj.customer.profileImage,
+      };
+    }
+    if (obj.deliveryAddress && typeof obj.deliveryAddress === 'object') {
+      const addr = obj.deliveryAddress;
+      obj.deliveryAddress = {
+        street: 'Exact address shared after you accept',
+        city: addr.city,
+        state: addr.state,
+        country: addr.country,
+        zipCode: addr.zipCode,
+      };
+    }
+    delete obj.deliveryPin;
+    delete obj.pin;
+    delete obj.collectionPin;
+    if (obj.collectionPoint?.address) {
+      this.maskHomeChefKitchenForRider(obj);
+    }
+    return obj;
+  }
+
+  /**
+   * Replace the Home Chef kitchen address with the designated collection point for couriers.
+   */
+  maskHomeChefKitchenForRider(order: any): any {
+    const obj = typeof order?.toObject === 'function' ? order.toObject() : order;
+    if (!obj || !obj.collectionPoint?.address) return obj;
+    if (obj.restaurant && typeof obj.restaurant === 'object') {
+      obj.restaurant = {
+        ...obj.restaurant,
+        address: {
+          street: obj.collectionPoint.address,
+          city: obj.restaurant.address?.city || '',
+          state: obj.restaurant.address?.state || '',
+          zipCode: obj.restaurant.address?.zipCode || '',
+          country: obj.restaurant.address?.country || '',
+        },
+        location: obj.collectionPoint.coordinates && obj.collectionPoint.coordinates.length >= 2
+          ? { type: 'Point', coordinates: obj.collectionPoint.coordinates }
+          : obj.restaurant.location,
+      };
+    }
+    return obj;
   }
 
   /**
@@ -2099,6 +2237,7 @@ class OrderService {
     tipAmount?: number;
     orderType?: 'delivery' | 'pickup';
     promoCode?: string;
+    deliveryOption?: 'standard' | 'chef_self' | 'gate_collection' | 'designated_collection';
   }): Promise<{
     batchGroupId?: string;
     routingMode: string;
@@ -2106,7 +2245,7 @@ class OrderService {
     totalCharged: number;
     totalDeliveryFee: number;
   }> {
-    const { customerId, subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode } = payload;
+    const { customerId, subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode, deliveryOption } = payload;
 
     if (!subOrders || subOrders.length === 0) {
       throw new AppError('No sub-orders provided for checkout', 400);
@@ -2127,6 +2266,7 @@ class OrderService {
         tipAmount: tipAmount || 0,
         orderType: orderType || 'delivery',
         promoCode,
+        deliveryOption,
       });
 
       return {
@@ -2170,9 +2310,11 @@ class OrderService {
         customer: customerId as any,
         restaurant: sub.restaurant as any,
         items: sub.items,
-        totalAmount: sub.totalAmount + assignedDeliveryFee + assignedTip + assignedServiceFee,
+        totalAmount: sub.totalAmount + assignedDeliveryFee + assignedTip + assignedServiceFee + (i === 0 ? (quote.smallOrderFee || 0) : 0),
         deliveryFee: assignedDeliveryFee,
         serviceFee: assignedServiceFee,
+        smallOrderFee: i === 0 ? quote.smallOrderFee : 0,
+        deliveryOption: deliveryOption || 'standard',
         tipAmount: assignedTip,
         distanceKm: (quote.outlets[i] as any)?.distanceKm || 0,
         batchGroupId,

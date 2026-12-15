@@ -35,6 +35,22 @@ export interface ISubscriptionPlanSetting {
   isActive: boolean;
 }
 
+export interface ITaxRateSetting {
+  countryCode: string;
+  countryName: string;
+  label: string;
+  rate: number; // fraction, e.g. 0.2 = 20%
+  isActive: boolean;
+}
+
+export interface IReferralPaymentRateSetting {
+  accountType: 'customer' | 'vendor' | 'rider' | 'home_chef' | 'business_partner' | 'service_provider';
+  amount: number;
+  currency: string;
+  trigger: 'registration' | 'verification' | 'activation' | 'first_transaction';
+  isActive: boolean;
+}
+
 export interface ISetting extends Document {
   appName: string;
   supportEmail: string;
@@ -105,6 +121,9 @@ export interface ISetting extends Document {
   // Express / Priority Delivery
   enableExpressDelivery: boolean;
   expressDeliverySurcharge: number;
+  enablePrivacyFirstDelivery: boolean;
+  taxRates: ITaxRateSetting[];
+  referralPaymentRates: IReferralPaymentRateSetting[];
   // Rider Payout Policy Controls
   maxWeeklyWithdrawals: number;
   enforceStrictBankNameMatch: boolean;
@@ -298,6 +317,51 @@ const settingSchema = new Schema<ISetting>(
     expressDeliverySurcharge: {
       type: Number,
       default: 0,
+    },
+    enablePrivacyFirstDelivery: {
+      type: Boolean,
+      default: true,
+    },
+    taxRates: {
+      type: [
+        {
+          countryCode: { type: String, uppercase: true, required: true },
+          countryName: { type: String, default: '' },
+          label: { type: String, default: 'VAT' },
+          rate: { type: Number, default: 0, min: 0 },
+          isActive: { type: Boolean, default: true },
+        },
+      ],
+      default: [
+        { countryCode: 'NG', countryName: 'Nigeria', label: 'VAT', rate: 0.075, isActive: true },
+        { countryCode: 'GB', countryName: 'United Kingdom', label: 'VAT', rate: 0.2, isActive: true },
+        { countryCode: 'IT', countryName: 'Italy', label: 'IVA', rate: 0.22, isActive: true },
+      ],
+    },
+    referralPaymentRates: {
+      type: [
+        {
+          accountType: {
+            type: String,
+            enum: ['customer', 'vendor', 'rider', 'home_chef', 'business_partner', 'service_provider'],
+            required: true,
+          },
+          amount: { type: Number, default: 0, min: 0 },
+          currency: { type: String, default: 'NGN', uppercase: true },
+          trigger: {
+            type: String,
+            enum: ['registration', 'verification', 'activation', 'first_transaction'],
+            default: 'verification',
+          },
+          isActive: { type: Boolean, default: true },
+        },
+      ],
+      default: [
+        { accountType: 'customer', amount: 500, currency: 'NGN', trigger: 'verification', isActive: true },
+        { accountType: 'vendor', amount: 2000, currency: 'NGN', trigger: 'activation', isActive: true },
+        { accountType: 'rider', amount: 1000, currency: 'NGN', trigger: 'verification', isActive: true },
+        { accountType: 'home_chef', amount: 2000, currency: 'GBP', trigger: 'activation', isActive: true },
+      ],
     },
     // Rider Payout Policy Controls
     maxWeeklyWithdrawals: {

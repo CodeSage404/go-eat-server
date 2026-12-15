@@ -67,6 +67,8 @@ export interface IUser extends Document {
   favorites: mongoose.Types.ObjectId[];
   referralCode: string;
   referredBy?: mongoose.Types.ObjectId;
+  referralMarketer?: mongoose.Types.ObjectId;
+  referralCodeUsed?: string;
   referralCount: number;
   referralEarnings: number;
   country: string;
@@ -303,6 +305,16 @@ const userSchema = new Schema<IUser>(
     referredBy: {
       type: Schema.Types.ObjectId,
       ref: 'User',
+    },
+    referralMarketer: {
+      type: Schema.Types.ObjectId,
+      ref: 'FieldMarketer',
+      default: null,
+    },
+    referralCodeUsed: {
+      type: String,
+      uppercase: true,
+      trim: true,
     },
     referralCount: {
       type: Number,

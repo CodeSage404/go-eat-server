@@ -1,0 +1,356 @@
+import { Request, Response } from 'express';
+import crypto from 'crypto';
+import HomeChefApplication from '../models/homeChefApplication.model';
+import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
+import User, { UserRole, UserStatus } from '../models/user.model';
+import referralService from '../services/referral.service';
+import { catchAsync } from '../utils/catchAsync';
+import AppError from '../utils/appError';
+
+const STAGES = ['submitted', 'hygiene_check', 'kitchen_verification', 'setup_training', 'approved'];
+
+class HomeChefController {
+  /**
+   * Submit a Home Chef application. Works signed in or signed out.
+   */
+  public submitApplication = catchAsync(async (req: any, res: Response) => {
+    const body = req.body || {};
+    const required = ['fullName', 'kitchenName', 'cuisineType', 'email', 'phone'];
+    for (const field of required) {
+      if (!body[field] || !String(body[field]).trim()) {
+        throw new AppError(`Please provide ${field}`, 400);
+      }
+    }
+
+    const reference = `HC-${new Date().toISOString().slice(2, 7).replace('-', '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const application = await HomeChefApplication.create({
+      applicant: req.user?._id,
+      reference,
+      fullName: body.fullName,
+      kitchenName: body.kitchenName,
+      cuisineType: body.cuisineType,
+      cookingLocation: body.cookingLocation === 'commercial' ? 'commercial' : 'home',
+      email: String(body.email).toLowerCase().trim(),
+      phone: String(body.phone).trim(),
+      address: {
+        line1: body.address?.line1 || body.address || '',
+        city: body.address?.city || body.city || '',
+        state: body.address?.state || body.state || '',
+        postcode: body.address?.postcode || body.postcode || '',
+        country: body.address?.country || body.country || 'United Kingdom',
+      },
+      hygieneCertUrl: body.hygieneCertUrl || body.documents?.hygieneCertUrl,
+      allergenCertUrl: body.allergenCertUrl || body.documents?.allergenCertUrl,
+      registrationConfirmUrl: body.registrationConfirmUrl || body.documents?.registrationConfirmUrl,
+      inspectionReportUrl: body.inspectionReportUrl || body.documents?.inspectionReportUrl,
+      insuranceCertUrl: body.insuranceCertUrl || body.documents?.insuranceCertUrl,
+      insuranceExpiryDate: body.insuranceExpiryDate ? new Date(body.insuranceExpiryDate) : undefined,
+      drivingLicenceNumber: body.drivingLicenceNumber,
+      idDocumentUrl: body.idDocumentUrl || body.documents?.idDocumentUrl,
+      deliveryOptions: {
+        selfDelivery: Boolean(body.deliveryOptions?.selfDelivery),
+        gateCollection: Boolean(body.deliveryOptions?.gateCollection),
+        designatedCollection: body.deliveryOptions?.designatedCollection !== false,
+        collectionPointLabel: body.deliveryOptions?.collectionPointLabel || '',
+        collectionPointAddress: body.deliveryOptions?.collectionPointAddress || '',
+        collectionPointInstructions: body.deliveryOptions?.collectionPointInstructions || '',
+        collectionPointCoordinates: body.deliveryOptions?.collectionPointCoordinates,
+      },
+      selfDeliveryRadiusKm: body.selfDeliveryRadiusKm,
+      selfDeliveryMinOrderAmount: body.selfDeliveryMinOrderAmount,
+      maxOrdersPerHour: body.maxOrdersPerHour,
+      availability: body.availability,
+      status: 'submitted',
+      timeline: [{ stage: 'submitted', at: new Date(), note: 'Application received. Our team will review and contact you within 24 hours.' }],
+    });
+
+    // If the applicant has a Home Chef referral, keep the referral account type accurate.
+    if (req.user?._id) {
+      try {
+        const Referral = require('../models/referral.model').default;
+        await Referral.updateOne(
+          { registrant: req.user._id },
+          { $set: { accountType: 'home_chef' } }
+        );
+      } catch {
+        // non-blocking
+      }
+    }
+
+    res.status(201).json({
+      status: 'success',
+      message: 'Application received! Our team will review your details and contact you within 24 hours.',
+      data: { application: this.publicView(application) },
+    });
+  });
+
+  public trackApplication = catchAsync(async (req: Request, res: Response) => {
+    const reference = String(req.params.reference || req.query.reference || '').trim().toUpperCase();
+    const email = String(req.query.email || req.body?.email || '').trim().toLowerCase();
+    if (!reference) throw new AppError('Application reference is required', 400);
+    const application = await HomeChefApplication.findOne({ reference });
+    if (!application) throw new AppError('Application not found. Please check the reference number.', 404);
+    if (email && application.email !== email) {
+      throw new AppError('Application not found for this email address.', 404);
+    }
+    res.status(200).json({ status: 'success', data: { application: this.publicView(application) } });
+  });
+
+  public getMyApplication = catchAsync(async (req: any, res: Response) => {
+    const application = await HomeChefApplication.findOne({ applicant: req.user._id }).sort({ createdAt: -1 });
+    res.status(200).json({ status: 'success', data: { application: application ? this.publicView(application) : null } });
+  });
+
+  private publicView(app: any) {
+    const obj = typeof app?.toObject === 'function' ? app.toObject() : { ...app };
+    return {
+      _id: obj._id,
+      reference: obj.reference,
+      fullName: obj.fullName,
+      kitchenName: obj.kitchenName,
+      cuisineType: obj.cuisineType,
+      cookingLocation: obj.cookingLocation,
+      email: obj.email,
+      phone: obj.phone,
+      address: obj.address,
+      status: obj.status,
+      timeline: obj.timeline || [],
+      stages: STAGES,
+      rejectionReason: obj.rejectionReason,
+      createdAt: obj.createdAt,
+      updatedAt: obj.updatedAt,
+    };
+  }
+
+  // ------------------------- Vendor / Home chef settings -------------------------
+
+  public updateOutletSettings = catchAsync(async (req: any, res: Response) => {
+    const restaurant = await Restaurant.findById(req.params.restaurantId);
+    if (!restaurant) throw new AppError('Outlet not found', 404);
+    if (String(restaurant.owner) !== String(req.user._id) && req.user.role !== 'admin' && req.user.role !== 'staff') {
+      throw new AppError('You are not allowed to change these settings', 403);
+    }
+
+    const body = req.body || {};
+    const profile: any = (restaurant as any).homeChefProfile || {};
+    profile.deliveryOptions = profile.deliveryOptions || {};
+    const opts = body.deliveryOptions || {};
+
+    if (body.availability !== undefined) {
+      profile.availability = { isAvailable: Boolean(body.availability?.isAvailable ?? body.availability), note: body.availability?.note || '' };
+    }
+    if (opts.selfDelivery) {
+      profile.deliveryOptions.selfDelivery = {
+        ...(profile.deliveryOptions.selfDelivery || {}),
+        enabled: opts.selfDelivery.enabled !== undefined ? Boolean(opts.selfDelivery.enabled) : profile.deliveryOptions.selfDelivery?.enabled,
+        insuranceExpiryDate: opts.selfDelivery.insuranceExpiryDate ? new Date(opts.selfDelivery.insuranceExpiryDate) : profile.deliveryOptions.selfDelivery?.insuranceExpiryDate,
+        drivingLicenceNumber: opts.selfDelivery.drivingLicenceNumber ?? profile.deliveryOptions.selfDelivery?.drivingLicenceNumber,
+        minOrderAmount: opts.selfDelivery.minOrderAmount !== undefined ? Number(opts.selfDelivery.minOrderAmount) : profile.deliveryOptions.selfDelivery?.minOrderAmount,
+        radiusKm: opts.selfDelivery.radiusKm !== undefined ? Number(opts.selfDelivery.radiusKm) : profile.deliveryOptions.selfDelivery?.radiusKm,
+        maxOrdersPerHour: opts.selfDelivery.maxOrdersPerHour !== undefined ? Number(opts.selfDelivery.maxOrdersPerHour) : profile.deliveryOptions.selfDelivery?.maxOrdersPerHour,
+      };
+    }
+    if (opts.gateCollection) {
+      profile.deliveryOptions.gateCollection = {
+        enabled: opts.gateCollection.enabled !== undefined ? Boolean(opts.gateCollection.enabled) : profile.deliveryOptions.gateCollection?.enabled,
+      };
+    }
+    if (opts.designatedCollection) {
+      profile.deliveryOptions.designatedCollection = {
+        ...(profile.deliveryOptions.designatedCollection || {}),
+        enabled: opts.designatedCollection.enabled !== undefined ? Boolean(opts.designatedCollection.enabled) : profile.deliveryOptions.designatedCollection?.enabled,
+        pointLabel: opts.designatedCollection.pointLabel ?? profile.deliveryOptions.designatedCollection?.pointLabel,
+        address: opts.designatedCollection.address ?? profile.deliveryOptions.designatedCollection?.address,
+        instructions: opts.designatedCollection.instructions ?? profile.deliveryOptions.designatedCollection?.instructions,
+        coordinates: opts.designatedCollection.coordinates ?? profile.deliveryOptions.designatedCollection?.coordinates,
+        maxWalkMinutes: opts.designatedCollection.maxWalkMinutes !== undefined ? Math.min(5, Number(opts.designatedCollection.maxWalkMinutes)) : profile.deliveryOptions.designatedCollection?.maxWalkMinutes || 5,
+      };
+    }
+
+    (restaurant as any).homeChefProfile = profile;
+    await restaurant.save();
+    res.status(200).json({ status: 'success', data: { restaurant } });
+  });
+
+  // ------------------------- Admin -------------------------
+
+  public listApplications = catchAsync(async (req: Request, res: Response) => {
+    const { status, search } = req.query as any;
+    const filter: any = {};
+    if (status && status !== 'all') filter.status = status;
+    if (search) {
+      const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      filter.$or = [{ fullName: rx }, { kitchenName: rx }, { email: rx }, { reference: rx }, { phone: rx }];
+    }
+    const applications = await HomeChefApplication.find(filter).sort({ createdAt: -1 }).lean();
+    const counts = await HomeChefApplication.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]);
+    res.status(200).json({ status: 'success', data: { applications, counts } });
+  });
+
+  public getApplication = catchAsync(async (req: Request, res: Response) => {
+    const application = await HomeChefApplication.findById(req.params.id).populate('applicant', 'name email phoneNumber');
+    if (!application) throw new AppError('Application not found', 404);
+    res.status(200).json({ status: 'success', data: { application } });
+  });
+
+  public updateApplicationStatus = catchAsync(async (req: any, res: Response) => {
+    const { status, note, rejectionReason } = req.body || {};
+    if (!STAGES.includes(status) && status !== 'rejected') {
+      throw new AppError('Invalid application status', 400);
+    }
+    const application = await HomeChefApplication.findById(req.params.id);
+    if (!application) throw new AppError('Application not found', 404);
+
+    application.status = status;
+    if (status === 'rejected') application.rejectionReason = rejectionReason || note || 'Application rejected';
+    if (rejectionReason !== undefined) application.rejectionReason = rejectionReason;
+    application.reviewedBy = req.user?._id;
+    application.reviewedByName = req.user?.name || req.user?.email || 'Admin';
+    application.reviewedAt = new Date();
+    application.timeline.push({
+      stage: status,
+      at: new Date(),
+      note: note || `Status updated to ${status.replace(/_/g, ' ')}`,
+      byName: req.user?.name || 'Admin',
+    });
+
+    if (status === 'approved' && application.applicant) {
+      await referralService.qualifyReferral(application.applicant, 'activation', { reason: 'Home Chef application approved' });
+    }
+
+    await application.save();
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Application status updated',
+      data: { application },
+    });
+  });
+
+  /**
+   * Approve a Home Chef application and optionally create the Signature Chef outlet.
+   */
+  public approveAndCreateOutlet = catchAsync(async (req: any, res: Response) => {
+    const application = await HomeChefApplication.findById(req.params.id);
+    if (!application) throw new AppError('Application not found', 404);
+
+    let restaurant = application.restaurant ? await Restaurant.findById(application.restaurant) : null;
+    const { createOutlet } = req.body || {};
+
+    if (createOutlet && !restaurant) {
+      // Find or create the vendor owner account
+      let ownerId = application.applicant;
+      if (!ownerId) {
+        let owner = await User.findOne({ email: application.email });
+        if (!owner) {
+          owner = await User.create({
+            name: application.fullName,
+            email: application.email,
+            phoneNumber: application.phone,
+            password: crypto.randomBytes(12).toString('hex'),
+            role: UserRole.VENDOR,
+            status: UserStatus.PENDING,
+            isVerified: true,
+            country: application.address?.country || 'United Kingdom',
+          });
+        }
+        ownerId = owner._id;
+      }
+      await User.findByIdAndUpdate(ownerId, { role: 'vendor' }).catch(() => undefined);
+
+      const coords = application.deliveryOptions?.collectionPointCoordinates;
+      restaurant = await Restaurant.create({
+        owner: ownerId,
+        name: application.kitchenName,
+        description: `Freshly prepared home-cooked ${application.cuisineType} meals from a verified GoEatOne Home Chef.`,
+        address: {
+          street: application.address?.line1 || application.address?.city || 'Home kitchen',
+          city: application.address?.city || 'London',
+          state: application.address?.state || '',
+          zipCode: application.address?.postcode || '',
+          country: application.address?.country || 'United Kingdom',
+          countryCode: (application.address?.country || '').toLowerCase().includes('united') ? 'GB' : 'NG',
+        },
+        location: { type: 'Point', coordinates: coords && coords.length >= 2 ? coords : [0, 0] },
+        deliveryFee: 0,
+        minOrderAmount: 0,
+        estimatedDeliveryTime: 40,
+        outletType: 'Signature Chef',
+        isSignatureChef: true,
+        isHomeChef: true,
+        isVerified: true,
+        status: RestaurantStatus.ACTIVE,
+        country: application.address?.country || 'United Kingdom',
+        countryCode: (application.address?.country || '').toLowerCase().includes('united') ? 'GB' : 'NG',
+        baseCurrency: (application.address?.country || '').toLowerCase().includes('united') ? 'GBP' : 'NGN',
+        homeChefProfile: {
+          application: application._id,
+          ownerName: application.fullName,
+          cuisineType: application.cuisineType,
+          cookingLocation: application.cookingLocation,
+          verifiedAt: new Date(),
+          deliveryOptions: {
+            selfDelivery: {
+              enabled: Boolean(application.deliveryOptions?.selfDelivery),
+              insuranceExpiryDate: application.insuranceExpiryDate,
+              drivingLicenceNumber: application.drivingLicenceNumber,
+              minOrderAmount: application.selfDeliveryMinOrderAmount || 0,
+              radiusKm: application.selfDeliveryRadiusKm || 5,
+              maxOrdersPerHour: application.maxOrdersPerHour || 0,
+              autoSuspended: false,
+            },
+            gateCollection: { enabled: Boolean(application.deliveryOptions?.gateCollection) },
+            designatedCollection: {
+              enabled: application.deliveryOptions?.designatedCollection !== false,
+              pointLabel: application.deliveryOptions?.collectionPointLabel || 'Designated collection point',
+              address: application.deliveryOptions?.collectionPointAddress || '',
+              instructions: application.deliveryOptions?.collectionPointInstructions || '',
+              coordinates: application.deliveryOptions?.collectionPointCoordinates,
+              maxWalkMinutes: 5,
+            },
+          },
+          availability: { isAvailable: true },
+        },
+      });
+    } else if (restaurant) {
+      (restaurant as any).isHomeChef = true;
+      (restaurant as any).isSignatureChef = true;
+      (restaurant as any).outletType = 'Signature Chef';
+      (restaurant as any).homeChefProfile = {
+        ...((restaurant as any).homeChefProfile || {}),
+        application: application._id,
+        ownerName: application.fullName,
+        cuisineType: application.cuisineType,
+        cookingLocation: application.cookingLocation,
+        verifiedAt: new Date(),
+      };
+      (restaurant as any).status = RestaurantStatus.ACTIVE;
+      await restaurant.save();
+    }
+
+    application.status = 'approved';
+    application.reviewedBy = req.user?._id;
+    application.reviewedByName = req.user?.name || req.user?.email || 'Admin';
+    application.reviewedAt = new Date();
+    if (restaurant) application.restaurant = restaurant._id as any;
+    application.timeline.push({
+      stage: 'approved',
+      at: new Date(),
+      note: restaurant ? `Approved and outlet "${restaurant.name}" is ready.` : 'Approved by admin',
+      byName: req.user?.name || 'Admin',
+    });
+    await application.save();
+
+    if (application.applicant) {
+      await referralService.qualifyReferral(application.applicant, 'activation', { reason: 'Home Chef application approved' });
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Home Chef approved successfully',
+      data: { application, restaurant },
+    });
+  });
+}
+
+export default new HomeChefController();

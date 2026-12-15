@@ -180,10 +180,14 @@ class OrderController {
     const riderId = req.user?._id?.toString();
 
     const orders = await orderService.getAvailableDeliveryJobs(lat, lng, riderId, req.user);
+    const privacyFirst = await orderService.isPrivacyFirstDeliveryEnabled();
+    const safeOrders = privacyFirst
+      ? orders.map((order: any) => orderService.maskOrderForRiderOffer(order))
+      : orders;
     res.status(200).json({
       status: 'success',
-      results: orders.length,
-      data: { orders },
+      results: safeOrders.length,
+      data: { orders: safeOrders },
     });
   });
 
@@ -224,6 +228,7 @@ class OrderController {
       });
     } else if (req.user.role === 'rider') {
       orders = await orderService.getRiderOrders(req.user._id);
+      orders = orders.map((ord: any) => orderService.maskHomeChefKitchenForRider(ord));
     }
 
     res.status(200).json({
@@ -252,6 +257,9 @@ class OrderController {
         delete orderObj.customer.phone;
         delete orderObj.customer.email;
       }
+    }
+    if (req.user.role === 'rider') {
+      orderService.maskHomeChefKitchenForRider(orderObj);
     }
 
     res.status(200).json({
@@ -333,7 +341,7 @@ class OrderController {
    */
   public placeMultiOutletOrder = catchAsync(async (req: any, res: Response) => {
     const body = req.body || {};
-    const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode } = body;
+    const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode, deliveryOption } = body;
 
     if (!subOrders || !Array.isArray(subOrders) || subOrders.length === 0) {
       throw new AppError('subOrders array is required for multi-outlet checkout', 400);
@@ -350,7 +358,8 @@ class OrderController {
       tipAmount: Number(tipAmount) || 0,
       orderType,
       promoCode,
-    });
+      deliveryOption,
+    } as any);
 
     res.status(201).json({
       status: 'success',

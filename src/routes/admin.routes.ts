@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import adminController from '../controllers/admin.controller';
+import referralController from '../controllers/referral.controller';
+import homeChefController from '../controllers/homeChef.controller';
+import accountingController from '../controllers/accounting.controller';
 import foundingPartnerController from '../controllers/foundingPartner.controller';
 import promoBannerController from '../controllers/promoBanner.controller';
 import { upload } from '../utils/upload';
@@ -1664,6 +1667,28 @@ router.get('/system-logs', checkPermission(), adminController.getSystemLogs);
  *         description: Referral tree and top referrer leaderboards returned
  */
 router.get('/referrals', checkPermission('analytics.view'), adminController.getAllReferrals);
+
+// Referrals & Field Marketers
+router.get('/referrals/marketers', checkPermission('analytics.view', 'users.read'), referralController.listMarketers);
+router.post('/referrals/marketers', checkPermission('analytics.view', 'users.create', 'users.update'), referralController.createMarketer);
+router.patch('/referrals/marketers/:id', checkPermission('analytics.view', 'users.update'), referralController.updateMarketer);
+router.patch('/referrals/marketers/:id/toggle', checkPermission('analytics.view', 'users.update'), referralController.toggleMarketer);
+router.get('/referrals/registrations', checkPermission('analytics.view', 'users.read'), referralController.listRegistrations);
+router.patch('/referrals/registrations/:id/status', checkPermission('analytics.view', 'payouts.manage', 'users.update'), referralController.updatePaymentStatus);
+router.patch('/referrals/registrations/:id/attribution', checkPermission('analytics.view', 'payouts.manage', 'users.update'), referralController.correctAttribution);
+router.get('/referrals/rates', checkPermission('analytics.view'), referralController.getRates);
+router.put('/referrals/rates', checkPermission('analytics.view'), referralController.updateRates);
+router.get('/referrals/export', checkPermission('analytics.view', 'payouts.manage'), referralController.exportReferrals);
+
+// Home Chef applications
+router.get('/home-chef/applications', checkPermission('restaurants.crud', 'restaurants.approve', 'users.read'), homeChefController.listApplications);
+router.get('/home-chef/applications/:id', checkPermission('restaurants.crud', 'restaurants.approve', 'users.read'), homeChefController.getApplication);
+router.patch('/home-chef/applications/:id/status', checkPermission('restaurants.crud', 'restaurants.approve'), homeChefController.updateApplicationStatus);
+router.post('/home-chef/applications/:id/approve', checkPermission('restaurants.crud', 'restaurants.approve'), homeChefController.approveAndCreateOutlet);
+
+// Accounting summary
+router.get('/accounting/summary', checkPermission('analytics.view', 'payouts.manage'), accountingController.getSummary);
+router.get('/accounting/export', checkPermission('analytics.view', 'payouts.manage'), accountingController.exportSummary);
 
 // Reviews
 /**
