@@ -133,9 +133,15 @@ class PromoBannerService {
                     offersSubtitle: primaryBanner.offersSubtitle,
                 };
             });
+            // Every slide is disabled: hide the banner completely
+            if (activeList.length === 0) {
+                return {
+                    banner: null,
+                    banners: [],
+                };
+            }
         }
-        // Fallback: if no active slides exist, use the primary root banner fields
-        if (activeList.length === 0) {
+        else {
             activeList = [primaryBanner];
         }
         // Randomized Fisher-Yates rotation so each user session / app open gets a fresh banner

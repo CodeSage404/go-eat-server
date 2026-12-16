@@ -139,19 +139,37 @@ router.post('/cloudinary', memUpload.single('image'), (0, catchAsync_1.catchAsyn
     if (!req.file) {
         throw new appError_1.default('No image file provided', 400);
     }
-    // Upload buffer directly to Cloudinary — no folder, returns hosted URL
-    const result = await new Promise((resolve, reject) => {
-        const stream = cloudinary_1.v2.uploader.upload_stream({ resource_type: 'image' }, (err, result) => {
-            if (err || !result)
-                return reject(err || new Error('Cloudinary upload failed'));
-            resolve(result);
-        });
-        stream.end(req.file.buffer);
-    });
+    // Upload to Cloudinary when it is configured. If it is disabled or fails,
+    // save the file to the local /uploads folder (cPanel) so uploads never break.
+    if ((0, upload_1.shouldUseCloudinary)()) {
+        try {
+            const result = await new Promise((resolve, reject) => {
+                const stream = cloudinary_1.v2.uploader.upload_stream({ resource_type: 'image' }, (err, result) => {
+                    if (err || !result)
+                        return reject(err || new Error('Cloudinary upload failed'));
+                    resolve(result);
+                });
+                stream.end(req.file.buffer);
+            });
+            return res.status(200).json({
+                status: 'success',
+                data: {
+                    imageUrl: result.secure_url,
+                    provider: 'cloudinary',
+                },
+            });
+        }
+        catch (cloudErr) {
+            // Fall through to cPanel local storage below.
+        }
+    }
+    const local = await (0, upload_1.saveFileLocally)(req.file, req);
     res.status(200).json({
         status: 'success',
         data: {
-            imageUrl: result.secure_url,
+            imageUrl: local.secure_url,
+            filename: local.filename,
+            provider: 'cpanel',
         },
     });
 }));

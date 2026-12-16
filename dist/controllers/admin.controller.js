@@ -61,6 +61,7 @@ const marketing_service_1 = __importDefault(require("../services/marketing.servi
 const email_util_1 = __importDefault(require("../utils/email.util"));
 const sms_util_1 = require("../utils/sms.util");
 const logger_1 = __importDefault(require("../utils/logger"));
+const referral_service_1 = __importDefault(require("../services/referral.service"));
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
 const security_util_1 = require("../utils/security.util");
@@ -167,6 +168,9 @@ class AdminController {
             if (!user) {
                 throw new appError_1.default('User not found', 404);
             }
+            if (status === user_model_1.UserStatus.ACTIVE) {
+                referral_service_1.default.qualifyReferral(user._id, 'activation', { reason: 'Account activated' }).catch(() => undefined);
+            }
             res.status(200).json({
                 status: 'success',
                 message: `User status successfully updated to ${status}`,
@@ -227,6 +231,9 @@ class AdminController {
             const restaurant = await restaurant_model_1.default.findByIdAndUpdate(id, { status }, { returnDocument: 'after', runValidators: true });
             if (!restaurant) {
                 throw new appError_1.default('Restaurant not found', 404);
+            }
+            if (status === restaurant_model_1.RestaurantStatus.ACTIVE && restaurant.owner) {
+                referral_service_1.default.qualifyReferral(restaurant.owner, 'activation', { reason: 'Outlet activated' }).catch(() => undefined);
             }
             res.status(200).json({
                 status: 'success',
@@ -1611,7 +1618,7 @@ class AdminController {
             }
             res.status(200).json({
                 status: 'success',
-                data: { settings }
+                data: { settings: this.sanitizeSettingsForAdmin(settings) }
             });
         });
         /**
@@ -1628,7 +1635,9 @@ class AdminController {
                 'serviceFee', 'smallOrderFee',
                 'smallOrderFeeThreshold', 'batchPickupThresholdKm', 'multiOutletExtraStopFee',
                 'riderBasePayout', 'riderPerKmPayout', 'riderPayoutSchedule', 'riderPayoutDayOfWeek', 'defaultPaymentProvider',
-                'enablePaystack', 'enableFlutterwave', 'enableStripe', 'enableMonnify', 'forceGlobalPaymentProvider', 'forceSubscriptionPaymentProvider',
+                'enableBachs', 'enablePaystack', 'enableFlutterwave', 'enableStripe', 'enableMonnify', 'forceGlobalPaymentProvider', 'forceSubscriptionPaymentProvider',
+                'bachsApiKey', 'bachsSecretKey', 'bachsWebhookSecret', 'bachsMode',
+                'stripePublicKey', 'stripeSecretKey', 'stripeWebhookSecret', 'stripeMode',
                 'monnifyApiKey', 'monnifySecretKey', 'monnifyContractCode', 'monnifyWalletAccountNumber', 'monnifyMode',
                 'countryPaymentProviders',
                 'defaultBankVerificationProvider', 'enableBankVerificationPaystack',
@@ -1638,18 +1647,26 @@ class AdminController {
                 'firstBiteIsTotallyFree', 'firstBiteMaxFreeAmount',
                 'enableFreeDeliveryTiers', 'freeDeliveryTiers',
                 'enableExpressDelivery', 'expressDeliverySurcharge',
-                'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch'
+                'enablePrivacyFirstDelivery',
+                'taxRates', 'referralPaymentRates',
+                'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
+                'enableStuartDelivery', 'stuartMode'
             ];
+            const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;
             const update = {};
             allowed.forEach(key => {
-                if (req.body[key] !== undefined)
-                    update[key] = req.body[key];
+                if (req.body[key] === undefined)
+                    return;
+                // A blank secret field means "keep the saved secret"
+                if (writeOnlySecrets.includes(key) && String(req.body[key]).trim() === '')
+                    return;
+                update[key] = req.body[key];
             });
             const settings = await setting_model_1.default.findOneAndUpdate({}, { $set: update }, { returnDocument: 'after', upsert: true, runValidators: true });
             res.status(200).json({
                 status: 'success',
                 message: 'Platform settings updated successfully',
-                data: { settings }
+                data: { settings: this.sanitizeSettingsForAdmin(settings) }
             });
         });
         /**
@@ -1953,5 +1970,31 @@ class AdminController {
             return '€';
         return '₦';
     }
+    /**
+     * Secrets are write-only from the admin dashboard: never send them back to the browser.
+     * The "...Set" flags let the dashboard show that a value is saved.
+     */
+    sanitizeSettingsForAdmin(settings) {
+        const obj = typeof settings?.toObject === 'function' ? settings.toObject() : { ...(settings || {}) };
+        const flags = {};
+        for (const key of AdminController.SETTINGS_SECRET_KEYS) {
+            flags[`${key}Set`] = Boolean(obj[key]);
+            delete obj[key];
+        }
+        return { ...obj, ...flags };
+    }
 }
+/**
+ * Server-side secret fields. They are write-only from the admin dashboard:
+ * never send them back to the browser. A blank value on save keeps the saved secret.
+ */
+AdminController.SETTINGS_SECRET_KEYS = [
+    'bachsApiKey',
+    'bachsSecretKey',
+    'bachsWebhookSecret',
+    'stripeSecretKey',
+    'stripeWebhookSecret',
+    'monnifyApiKey',
+    'monnifySecretKey',
+];
 exports.default = new AdminController();

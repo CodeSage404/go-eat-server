@@ -13,6 +13,7 @@ import redisClient from './config/redis';
 import connectDB from './config/db';
 import logger from './utils/logger';
 import mongoose from 'mongoose';
+import Setting from './models/setting.model';
 import { handleSocketEvents } from './io';
 
 import authRoutes from './routes/auth.routes';
@@ -206,6 +207,8 @@ class App {
       (_req, res, next) => {
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        // Uploaded assets are shown by the admin site and mobile apps on other origins.
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
         next();
       },
       express.static(uploadDir)
@@ -251,6 +254,55 @@ class App {
           serverTime: new Date().toISOString()
         }
       });
+    });
+
+    this.app.get('/api/v1/landing-hero', async (_req: Request, res: Response) => {
+      const defaultImages = [
+        { key: 'burger', label: 'Gourmet Burger', url: '/images/hero-burger.png' },
+        { key: 'ramen', label: 'Signature Ramen', url: '/images/hero-ramen.png' },
+        { key: 'pizza', label: 'Artisan Pizza', url: '/images/hero-pizza.png' },
+        { key: 'spaghetti', label: 'Classic Spaghetti', url: '/images/hero-spaghetti.png' },
+      ];
+
+      try {
+        const settings: any = await Setting.findOne().lean();
+        const cfg = settings?.landingHero || {};
+        const images = Array.isArray(cfg.images) && cfg.images.length > 0 ? cfg.images : defaultImages;
+        const intervalDays = Math.max(1, Number(cfg.rotationIntervalDays || 14));
+        const startDate = cfg.rotationStartDate ? new Date(cfg.rotationStartDate) : new Date('2026-12-16T00:00:00.000Z');
+        const elapsedDays = Math.max(0, Math.floor((Date.now() - startDate.getTime()) / (1000 * 60 * 60 * 24)));
+        const slotIndex = Math.floor(elapsedDays / intervalDays) % images.length;
+        const scheduled = images[slotIndex] || defaultImages[0];
+        const customOverrideUrl = cfg.customOverrideUrl || null;
+
+        return res.status(200).json({
+          status: 'success',
+          data: {
+            activeUrl: customOverrideUrl || scheduled.url,
+            activeLabel: customOverrideUrl ? 'Custom Hero Dish' : scheduled.label,
+            isCustomOverride: Boolean(customOverrideUrl),
+            customOverrideUrl,
+            slotIndex,
+            rotationIntervalDays: intervalDays,
+            rotationStartDate: startDate.toISOString(),
+            images,
+          },
+        });
+      } catch {
+        return res.status(200).json({
+          status: 'success',
+          data: {
+            activeUrl: defaultImages[0].url,
+            activeLabel: defaultImages[0].label,
+            isCustomOverride: false,
+            customOverrideUrl: null,
+            slotIndex: 0,
+            rotationIntervalDays: 14,
+            rotationStartDate: '2026-12-16T00:00:00.000Z',
+            images: defaultImages,
+          },
+        });
+      }
     });
 
     // 🛡️ Global Rate Limiting on API endpoints

@@ -12,6 +12,8 @@ class PromoBannerController {
          */
         this.getActiveBanner = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const result = await promoBanner_service_1.default.getActiveBanners();
+            // Never cache: disabling the banner in admin must hide it immediately in the app
+            res.set('Cache-Control', 'no-store');
             res.status(200).json({
                 status: 'success',
                 data: {

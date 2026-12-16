@@ -108,6 +108,11 @@ class CategoryController {
             if (isSystemPermanent !== undefined) {
                 filter.isSystemPermanent = isSystemPermanent === 'true';
             }
+            // Customer-facing requests only get active categories. Admin requests pass
+            // includeCounts=true so they can still see and reactivate hidden rows.
+            if (includeCounts !== 'true') {
+                filter.isActive = true;
+            }
             if (restaurant && mongoose_1.default.Types.ObjectId.isValid(restaurant)) {
                 const restObjId = new mongoose_1.default.Types.ObjectId(restaurant);
                 if (onlyMine === 'true') {
@@ -212,6 +217,9 @@ class CategoryController {
                     };
                 });
             }
+            res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            res.set('Pragma', 'no-cache');
+            res.set('Expires', '0');
             res.status(200).json({
                 status: 'success',
                 results: categoryResults.length,

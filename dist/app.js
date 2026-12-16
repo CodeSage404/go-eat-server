@@ -56,6 +56,9 @@ const subscription_routes_1 = __importDefault(require("./routes/subscription.rou
 const securityReport_routes_1 = __importDefault(require("./routes/securityReport.routes"));
 const catalogImport_routes_1 = __importDefault(require("./routes/catalogImport.routes"));
 const legalDocument_routes_1 = __importDefault(require("./routes/legalDocument.routes"));
+const stuart_routes_1 = __importDefault(require("./routes/stuart.routes"));
+const referral_routes_1 = __importDefault(require("./routes/referral.routes"));
+const homeChef_routes_1 = __importDefault(require("./routes/homeChef.routes"));
 const activity_service_1 = __importDefault(require("./services/activity.service"));
 const foundingPartner_service_1 = __importDefault(require("./services/foundingPartner.service"));
 const marketing_service_1 = __importDefault(require("./services/marketing.service"));
@@ -182,6 +185,8 @@ class App {
         this.app.use('/uploads', (_req, res, next) => {
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+            // Uploaded assets are shown by the admin site and mobile apps on other origins.
+            res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
             next();
         }, express_1.default.static(upload_1.uploadDir));
         // Serve static email template assets (logos, badges, illustrations)
@@ -255,6 +260,9 @@ class App {
         this.app.use('/api/v1/security', securityReport_routes_1.default);
         this.app.use('/api/v1/catalog', catalogImport_routes_1.default);
         this.app.use('/api/v1/legal-documents', legalDocument_routes_1.default);
+        this.app.use('/api/v1/stuart', stuart_routes_1.default);
+        this.app.use('/api/v1/referrals', referral_routes_1.default);
+        this.app.use('/api/v1/home-chef', homeChef_routes_1.default);
         // Documentation Routes
         this.app.use('/api-docs', swagger_ui_express_1.default.serve, swagger_ui_express_1.default.setup(swagger_1.swaggerSpec));
         this.app.get('/redoc', (req, res) => {

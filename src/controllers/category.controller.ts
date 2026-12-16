@@ -202,7 +202,9 @@ class CategoryController {
       });
     }
 
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     res.status(200).json({
       status: 'success',
       results: categoryResults.length,

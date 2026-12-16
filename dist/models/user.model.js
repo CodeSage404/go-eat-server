@@ -213,6 +213,16 @@ const userSchema = new mongoose_1.Schema({
         type: mongoose_1.Schema.Types.ObjectId,
         ref: 'User',
     },
+    referralMarketer: {
+        type: mongoose_1.Schema.Types.ObjectId,
+        ref: 'FieldMarketer',
+        default: null,
+    },
+    referralCodeUsed: {
+        type: String,
+        uppercase: true,
+        trim: true,
+    },
     referralCount: {
         type: Number,
         default: 0,

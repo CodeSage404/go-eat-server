@@ -130,6 +130,17 @@ export interface ISetting extends Document {
   // Stuart Delivery (UK) Integration
   enableStuartDelivery: boolean;
   stuartMode: 'sandbox' | 'live';
+  // Landing Page Hero Food Image Rotation
+  landingHero?: {
+    customOverrideUrl?: string | null;
+    rotationIntervalDays: number;
+    rotationStartDate: Date;
+    images: Array<{
+      key: string;
+      label: string;
+      url: string;
+    }>;
+  };
 }
 
 const settingSchema = new Schema<ISetting>(
@@ -375,6 +386,27 @@ const settingSchema = new Schema<ISetting>(
     // Stuart Delivery (UK) Integration
     enableStuartDelivery: { type: Boolean, default: false },
     stuartMode: { type: String, enum: ['sandbox', 'live'], default: 'live' },
+    // Landing Page Hero Food Image Rotation (2-week schedule + Admin PNG override)
+    landingHero: {
+      customOverrideUrl: { type: String, default: null },
+      rotationIntervalDays: { type: Number, default: 14, min: 1 },
+      rotationStartDate: { type: Date, default: () => new Date('2026-12-16T00:00:00.000Z') },
+      images: {
+        type: [
+          {
+            key: { type: String, required: true },
+            label: { type: String, required: true },
+            url: { type: String, required: true },
+          },
+        ],
+        default: [
+          { key: 'burger', label: 'Gourmet Burger', url: '/images/hero-burger.png' },
+          { key: 'ramen', label: 'Signature Ramen', url: '/images/hero-ramen.png' },
+          { key: 'pizza', label: 'Artisan Pizza', url: '/images/hero-pizza.png' },
+          { key: 'spaghetti', label: 'Classic Spaghetti', url: '/images/hero-spaghetti.png' },
+        ],
+      },
+    },
   },
   { timestamps: true }
 );

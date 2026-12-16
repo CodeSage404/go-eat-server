@@ -39,6 +39,14 @@ const orderSchema = zod_1.z.object({
     deliveryTime: zod_1.z.string().optional(),
     deliveryNotes: zod_1.z.string().optional(),
 });
+function maskContactPhone(phone) {
+    if (!phone)
+        return phone;
+    const digits = String(phone).replace(/\D/g, '');
+    if (digits.length < 4)
+        return '••••';
+    return `•••• ${digits.slice(-3)}`;
+}
 class OrderController {
     constructor() {
         this.placeOrder = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -142,10 +150,14 @@ class OrderController {
             const lng = req.query.lng ? parseFloat(req.query.lng) : undefined;
             const riderId = req.user?._id?.toString();
             const orders = await order_service_1.default.getAvailableDeliveryJobs(lat, lng, riderId, req.user);
+            const privacyFirst = await order_service_1.default.isPrivacyFirstDeliveryEnabled();
+            const safeOrders = privacyFirst
+                ? orders.map((order) => order_service_1.default.maskOrderForRiderOffer(order))
+                : orders;
             res.status(200).json({
                 status: 'success',
-                results: orders.length,
-                data: { orders },
+                results: safeOrders.length,
+                data: { orders: safeOrders },
             });
         });
         this.declineDelivery = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -184,6 +196,33 @@ class OrderController {
             }
             else if (req.user.role === 'rider') {
                 orders = await order_service_1.default.getRiderOrders(req.user._id);
+                orders = orders.map((ord) => {
+                    const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
+                    order_service_1.default.maskHomeChefKitchenForRider(obj);
+                    delete obj.collectionPin;
+                    if (obj.customer && typeof obj.customer === 'object') {
+                        obj.customer.phoneNumber = maskContactPhone(obj.customer.phoneNumber);
+                        obj.customer.phone = maskContactPhone(obj.customer.phone);
+                        delete obj.customer.email;
+                    }
+                    if (obj.restaurant && typeof obj.restaurant === 'object') {
+                        obj.restaurant.businessPhone = maskContactPhone(obj.restaurant.businessPhone);
+                        obj.restaurant.phone = maskContactPhone(obj.restaurant.phone);
+                        obj.restaurant.phoneNumber = maskContactPhone(obj.restaurant.phoneNumber);
+                    }
+                    return obj;
+                });
+            }
+            else if (req.user.role === 'customer') {
+                orders = orders.map((ord) => {
+                    const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
+                    if (obj.rider && typeof obj.rider === 'object') {
+                        obj.rider.phoneNumber = maskContactPhone(obj.rider.phoneNumber);
+                        obj.rider.phone = maskContactPhone(obj.rider.phone);
+                        delete obj.rider.email;
+                    }
+                    return obj;
+                });
             }
             res.status(200).json({
                 status: 'success',
@@ -208,6 +247,25 @@ class OrderController {
                     delete orderObj.customer.phone;
                     delete orderObj.customer.email;
                 }
+            }
+            if (req.user.role === 'rider') {
+                order_service_1.default.maskHomeChefKitchenForRider(orderObj);
+                delete orderObj.collectionPin;
+                if (orderObj.customer && typeof orderObj.customer === 'object') {
+                    orderObj.customer.phoneNumber = maskContactPhone(orderObj.customer.phoneNumber);
+                    orderObj.customer.phone = maskContactPhone(orderObj.customer.phone);
+                    delete orderObj.customer.email;
+                }
+                if (orderObj.restaurant && typeof orderObj.restaurant === 'object') {
+                    orderObj.restaurant.businessPhone = maskContactPhone(orderObj.restaurant.businessPhone);
+                    orderObj.restaurant.phone = maskContactPhone(orderObj.restaurant.phone);
+                    orderObj.restaurant.phoneNumber = maskContactPhone(orderObj.restaurant.phoneNumber);
+                }
+            }
+            if (req.user.role === 'customer' && orderObj.rider && typeof orderObj.rider === 'object') {
+                orderObj.rider.phoneNumber = maskContactPhone(orderObj.rider.phoneNumber);
+                orderObj.rider.phone = maskContactPhone(orderObj.rider.phone);
+                delete orderObj.rider.email;
             }
             res.status(200).json({
                 status: 'success',
@@ -246,6 +304,18 @@ class OrderController {
             });
         });
         /**
+         * Verify Home Chef collection PIN (courier enters the PIN shown by the chef at pickup)
+         */
+        this.verifyCollectionPin = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const { id } = req.params;
+            const pin = String(req.body?.pin || '').trim();
+            if (pin.length < 4 || pin.length > 6) {
+                throw new appError_1.default('Collection PIN must be 4 to 6 digits', 400);
+            }
+            const order = await order_service_1.default.verifyCollectionPin(id, pin, req.user._id.toString(), req.user.role);
+            res.status(200).json({ status: 'success', message: 'Collection PIN verified successfully', data: { order } });
+        });
+        /**
          * Calculate dynamic checkout fees (delivery fee, service fee, small order fee)
          */
         this.quoteFees = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -272,7 +342,7 @@ class OrderController {
          */
         this.placeMultiOutletOrder = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const body = req.body || {};
-            const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode } = body;
+            const { subOrders, deliveryAddress, paymentMethod, deliveryMode, deliveryTime, deliveryNotes, tipAmount, orderType, promoCode, deliveryOption } = body;
             if (!subOrders || !Array.isArray(subOrders) || subOrders.length === 0) {
                 throw new appError_1.default('subOrders array is required for multi-outlet checkout', 400);
             }
@@ -287,6 +357,7 @@ class OrderController {
                 tipAmount: Number(tipAmount) || 0,
                 orderType,
                 promoCode,
+                deliveryOption,
             });
             res.status(201).json({
                 status: 'success',

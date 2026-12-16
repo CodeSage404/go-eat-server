@@ -46,6 +46,7 @@ const email_service_1 = __importDefault(require("../services/email.service"));
 const logger_1 = __importDefault(require("../utils/logger"));
 const twilioVerify_util_1 = require("../utils/twilioVerify.util");
 const auditLogger_1 = require("../utils/auditLogger");
+const referral_service_1 = __importDefault(require("../services/referral.service"));
 class AuthController {
     constructor() {
         this.signupUser = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -53,17 +54,16 @@ class AuthController {
             if (!password || (!email && !phoneNumber)) {
                 throw new appError_1.default('Please provide email or phone number along with password', 400);
             }
-            let referredBy;
-            if (req.body.referralCode) {
-                const referrer = await user_model_1.default.findOne({ referralCode: req.body.referralCode.toUpperCase() });
-                if (referrer)
-                    referredBy = referrer._id;
-            }
+            // Validate referral code (active marketer / user code, no self-referral)
+            const referralAttribution = await referral_service_1.default.buildSignupAttribution(req.body.referralCode, {
+                email,
+                phoneNumber,
+            });
             // Validate uniqueness against existing VERIFIED users (does NOT write to DB yet)
             const cleanData = await auth_service_1.default.validateUniqueness({
                 ...req.body,
                 role: user_model_1.UserRole.CUSTOMER,
-                referredBy,
+                ...referralAttribution,
             });
             const identifier = cleanData.email || cleanData.phoneNumber;
             if (!identifier) {
@@ -95,18 +95,16 @@ class AuthController {
             if (!password || (!email && !phoneNumber)) {
                 throw new appError_1.default('Please provide email or phone number along with password', 400);
             }
-            let referredBy;
-            if (req.body.referralCode) {
-                const referrer = await user_model_1.default.findOne({ referralCode: req.body.referralCode.toUpperCase() });
-                if (referrer)
-                    referredBy = referrer._id;
-            }
+            const referralAttribution = await referral_service_1.default.buildSignupAttribution(req.body.referralCode, {
+                email,
+                phoneNumber,
+            });
             const cleanData = await auth_service_1.default.validateUniqueness({
                 ...req.body,
                 hasSkippedRiderOnboarding: Boolean(req.body.hasSkippedRiderOnboarding),
                 role: user_model_1.UserRole.RIDER,
                 status: user_model_1.UserStatus.PENDING,
-                referredBy,
+                ...referralAttribution,
             });
             const identifier = cleanData.email || cleanData.phoneNumber;
             if (!identifier) {
@@ -136,17 +134,15 @@ class AuthController {
             if (!password || (!email && !phoneNumber)) {
                 throw new appError_1.default('Please provide email or phone number along with password', 400);
             }
-            let referredBy;
-            if (req.body.referralCode) {
-                const referrer = await user_model_1.default.findOne({ referralCode: req.body.referralCode.toUpperCase() });
-                if (referrer)
-                    referredBy = referrer._id;
-            }
+            const referralAttribution = await referral_service_1.default.buildSignupAttribution(req.body.referralCode, {
+                email,
+                phoneNumber,
+            });
             const cleanData = await auth_service_1.default.validateUniqueness({
                 ...req.body,
                 role: user_model_1.UserRole.VENDOR,
                 status: user_model_1.UserStatus.PENDING,
-                referredBy,
+                ...referralAttribution,
             });
             const identifier = cleanData.email || cleanData.phoneNumber;
             if (!identifier) {

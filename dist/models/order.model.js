@@ -134,6 +134,10 @@ const orderSchema = new mongoose_1.Schema({
         type: Number,
         default: 0,
     },
+    smallOrderFee: {
+        type: Number,
+        default: 0,
+    },
     isExpressDelivery: {
         type: Boolean,
         default: false,
@@ -206,6 +210,27 @@ const orderSchema = new mongoose_1.Schema({
         enum: ['delivery', 'pickup'],
         default: 'delivery',
     },
+    deliveryOption: {
+        type: String,
+        enum: ['standard', 'chef_self', 'gate_collection', 'designated_collection'],
+        default: 'standard',
+    },
+    isHomeChefOrder: {
+        type: Boolean,
+        default: false,
+    },
+    collectionPoint: {
+        label: { type: String, trim: true },
+        address: { type: String, trim: true },
+        instructions: { type: String, trim: true },
+        coordinates: { type: [Number], default: undefined },
+    },
+    collectionPin: { type: String, trim: true },
+    collectionPinVerified: { type: Boolean, default: false },
+    collectionPinVerifiedAt: { type: Date },
+    taxRate: { type: Number, default: 0 },
+    taxLabel: { type: String, default: 'VAT' },
+    taxAmount: { type: Number, default: 0 },
     deliveryAddress: {
         street: { type: String, default: '' },
         building: { type: String, default: '' },
@@ -253,6 +278,42 @@ const orderSchema = new mongoose_1.Schema({
     deliveryMode: {
         type: String,
         default: 'Standard',
+    },
+    deliveryProvider: {
+        type: String,
+        enum: ['goeat', 'stuart'],
+        default: 'goeat',
+    },
+    stuartJobId: {
+        type: String,
+        index: true,
+    },
+    stuartDeliveryId: {
+        type: String,
+        index: true,
+    },
+    stuartTrackingUrl: {
+        type: String,
+    },
+    stuartStatus: {
+        type: String,
+    },
+    stuartPrice: {
+        amount: { type: Number },
+        amountWithTax: { type: Number },
+        currency: { type: String },
+    },
+    stuartDispatchedAt: {
+        type: Date,
+    },
+    stuartError: {
+        type: String,
+    },
+    stuartDispatchLockedAt: {
+        type: Date,
+    },
+    riderDispatchLockedAt: {
+        type: Date,
     },
     deliveryTime: {
         type: String,

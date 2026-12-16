@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
-import { upload, saveFileLocally } from '../utils/upload';
+import { upload, saveFileLocally, shouldUseCloudinary } from '../utils/upload';
 import { protect, optionalAuth } from '../middleware/auth.middleware';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
@@ -150,22 +150,40 @@ router.post(
       throw new AppError('No image file provided', 400);
     }
 
-    // Upload buffer directly to Cloudinary — no folder, returns hosted URL
-    const result = await new Promise<any>((resolve, reject) => {
-      const stream = cloudinary.uploader.upload_stream(
-        { resource_type: 'image' },
-        (err, result) => {
-          if (err || !result) return reject(err || new Error('Cloudinary upload failed'));
-          resolve(result);
-        }
-      );
-      stream.end(req.file!.buffer);
-    });
+    // Upload to Cloudinary when it is configured. If it is disabled or fails,
+    // save the file to the local /uploads folder (cPanel) so uploads never break.
+    if (shouldUseCloudinary()) {
+      try {
+        const result = await new Promise<any>((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            { resource_type: 'image' },
+            (err, result) => {
+              if (err || !result) return reject(err || new Error('Cloudinary upload failed'));
+              resolve(result);
+            }
+          );
+          stream.end(req.file!.buffer);
+        });
 
+        return res.status(200).json({
+          status: 'success',
+          data: {
+            imageUrl: result.secure_url,
+            provider: 'cloudinary',
+          },
+        });
+      } catch (cloudErr: any) {
+        // Fall through to cPanel local storage below.
+      }
+    }
+
+    const local = await saveFileLocally(req.file, req);
     res.status(200).json({
       status: 'success',
       data: {
-        imageUrl: result.secure_url,
+        imageUrl: local.secure_url,
+        filename: local.filename,
+        provider: 'cpanel',
       },
     });
   })

@@ -254,6 +254,45 @@ const restaurantSchema = new mongoose_1.Schema({
         default: false,
         index: true,
     },
+    isHomeChef: {
+        type: Boolean,
+        default: false,
+        index: true,
+    },
+    homeChefProfile: {
+        application: { type: mongoose_1.Schema.Types.ObjectId, ref: 'HomeChefApplication' },
+        ownerName: { type: String, trim: true },
+        cuisineType: { type: String, trim: true },
+        cookingLocation: { type: String, enum: ['home', 'commercial'], default: 'home' },
+        verifiedAt: { type: Date },
+        deliveryOptions: {
+            selfDelivery: {
+                enabled: { type: Boolean, default: false },
+                insuranceExpiryDate: { type: Date },
+                drivingLicenceNumber: { type: String, trim: true },
+                insuranceCertUrl: { type: String, trim: true },
+                autoSuspended: { type: Boolean, default: false },
+                minOrderAmount: { type: Number, default: 0 },
+                radiusKm: { type: Number, default: 5 },
+                maxOrdersPerHour: { type: Number, default: 0 },
+            },
+            gateCollection: {
+                enabled: { type: Boolean, default: false },
+            },
+            designatedCollection: {
+                enabled: { type: Boolean, default: false },
+                pointLabel: { type: String, trim: true },
+                address: { type: String, trim: true },
+                instructions: { type: String, trim: true },
+                coordinates: { type: [Number], default: undefined },
+                maxWalkMinutes: { type: Number, default: 5 },
+            },
+        },
+        availability: {
+            isAvailable: { type: Boolean, default: true },
+            note: { type: String, trim: true },
+        },
+    },
     chefProfile: {
         bio: { type: String, trim: true },
         experienceYears: { type: Number, default: 0 },
@@ -536,6 +575,14 @@ restaurantSchema.pre('save', function () {
             rest.baseCurrency = 'EUR';
         else if (rest.countryCode === 'NG')
             rest.baseCurrency = 'NGN';
+    }
+    // Home Chef privacy: automatically suspend self-delivery when insurance expires
+    if (rest.isHomeChef && rest.homeChefProfile?.deliveryOptions?.selfDelivery) {
+        const sd = rest.homeChefProfile.deliveryOptions.selfDelivery;
+        if (sd.insuranceExpiryDate && new Date(sd.insuranceExpiryDate).getTime() < Date.now()) {
+            sd.enabled = false;
+            sd.autoSuspended = true;
+        }
     }
     // Sync isSubscribed based on subscriptionPlan
     rest.isSubscribed = Boolean(rest.subscriptionPlan &&

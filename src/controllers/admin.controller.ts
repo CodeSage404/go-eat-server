@@ -27,8 +27,10 @@ import emailUtil from '../utils/email.util';
 import { sendSMS } from '../utils/sms.util';
 import logger from '../utils/logger';
 import referralService from '../services/referral.service';
+import { v2 as cloudinary } from 'cloudinary';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
+import { saveFileLocally, shouldUseCloudinary } from '../utils/upload';
 import { escapeRegex } from '../utils/security.util';
 
 class AdminController {
@@ -1955,6 +1957,78 @@ class AdminController {
   }
 
   /**
+   * Upload a PNG-only custom hero food image for the web app landing page
+   */
+  public uploadLandingHeroImage = catchAsync(async (req: Request, res: Response) => {
+    const file = (req as any).file;
+    if (!file) {
+      throw new AppError('Please select a PNG image file to upload.', 400);
+    }
+
+    const isPngMime = file.mimetype === 'image/png';
+    const isPngExt = path.extname(file.originalname || '').toLowerCase() === '.png';
+    const buf: Buffer | undefined = file.buffer;
+    const hasPngSignature =
+      Boolean(buf) &&
+      buf!.length >= 8 &&
+      buf![0] === 0x89 &&
+      buf![1] === 0x50 &&
+      buf![2] === 0x4e &&
+      buf![3] === 0x47 &&
+      buf![4] === 0x0d &&
+      buf![5] === 0x0a &&
+      buf![6] === 0x1a &&
+      buf![7] === 0x0a;
+
+    if (!isPngMime || !isPngExt || !hasPngSignature) {
+      throw new AppError('Only valid PNG (.png) images are allowed for the landing hero.', 400);
+    }
+
+    let imageUrl = '';
+    if (shouldUseCloudinary()) {
+      try {
+        const result = await new Promise<any>((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            { resource_type: 'image', format: 'png', folder: 'goeat/landing-hero' },
+            (err: any, uploaded: any) => {
+              if (err || !uploaded) return reject(err || new Error('Cloudinary upload failed'));
+              resolve(uploaded);
+            }
+          );
+          stream.end(buf);
+        });
+        imageUrl = result.secure_url;
+      } catch {
+        // Fallback to local storage
+      }
+    }
+
+    if (!imageUrl) {
+      const local = await saveFileLocally(file, req);
+      imageUrl = local.secure_url;
+    }
+
+    let settings = await Setting.findOne();
+    if (!settings) {
+      settings = await Setting.create({});
+    }
+    const currentLandingHero = (settings as any).landingHero || {};
+    (settings as any).landingHero = {
+      ...currentLandingHero,
+      customOverrideUrl: imageUrl,
+    };
+    await settings.save();
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        imageUrl,
+        landingHero: (settings as any).landingHero,
+      },
+    });
+  });
+
+  /**
    * Update platform settings (upserts singleton)
    */
   public updateSettings = catchAsync(async (req: Request, res: Response) => {
@@ -1983,7 +2057,8 @@ class AdminController {
       'enablePrivacyFirstDelivery',
       'taxRates', 'referralPaymentRates',
       'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
-      'enableStuartDelivery', 'stuartMode'
+      'enableStuartDelivery', 'stuartMode',
+      'landingHero'
     ];
 
     const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;

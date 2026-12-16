@@ -45,6 +45,7 @@ const google_auth_library_1 = require("google-auth-library");
 const apple_service_1 = require("./apple.service");
 const email_service_1 = __importDefault(require("./email.service"));
 const activity_service_1 = __importDefault(require("./activity.service"));
+const referral_service_1 = __importDefault(require("./referral.service"));
 const googleClient = new google_auth_library_1.OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 class AuthService {
     signToken(id) {
@@ -104,15 +105,12 @@ class AuthService {
         const cleanData = await this.validateUniqueness(userData);
         cleanData.isVerified = true;
         const user = await user_model_1.default.create(cleanData);
-        if (user.referredBy) {
+        if (user.referredBy || user.referralMarketer) {
             try {
-                await user_model_1.default.findByIdAndUpdate(user.referredBy, {
-                    $inc: { referralCount: 1, referralEarnings: 500 }
-                });
-                logger_1.default.info(`🎁 Referral bonus applied to referrer: ${user.referredBy}`);
+                await referral_service_1.default.createReferralRecord(user);
             }
             catch (err) {
-                logger_1.default.error(`Failed to update referrer count:`, err);
+                logger_1.default.error(`Failed to record referral:`, err);
             }
         }
         const token = this.signToken(user._id);

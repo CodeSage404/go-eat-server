@@ -597,6 +597,7 @@ router.post('/:id/reorder', (0, auth_middleware_1.restrictTo)(user_model_1.UserR
  *         description: Order not found
  */
 router.post('/:id/verify-delivery', rateLimiter_1.pinVerificationLimiter, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.RIDER, user_model_1.UserRole.VENDOR, user_model_1.UserRole.ADMIN), order_controller_1.default.verifyDeliveryPin);
+router.post('/:id/verify-collection', rateLimiter_1.pinVerificationLimiter, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.RIDER, user_model_1.UserRole.ADMIN), order_controller_1.default.verifyCollectionPin);
 /**
  * @openapi
  * /api/v1/orders/{id}/traffic-status:

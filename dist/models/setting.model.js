@@ -219,6 +219,51 @@ const settingSchema = new mongoose_1.Schema({
         type: Number,
         default: 0,
     },
+    enablePrivacyFirstDelivery: {
+        type: Boolean,
+        default: true,
+    },
+    taxRates: {
+        type: [
+            {
+                countryCode: { type: String, uppercase: true, required: true },
+                countryName: { type: String, default: '' },
+                label: { type: String, default: 'VAT' },
+                rate: { type: Number, default: 0, min: 0 },
+                isActive: { type: Boolean, default: true },
+            },
+        ],
+        default: [
+            { countryCode: 'NG', countryName: 'Nigeria', label: 'VAT', rate: 0.075, isActive: true },
+            { countryCode: 'GB', countryName: 'United Kingdom', label: 'VAT', rate: 0.2, isActive: true },
+            { countryCode: 'IT', countryName: 'Italy', label: 'IVA', rate: 0.22, isActive: true },
+        ],
+    },
+    referralPaymentRates: {
+        type: [
+            {
+                accountType: {
+                    type: String,
+                    enum: ['customer', 'vendor', 'rider', 'home_chef', 'business_partner', 'service_provider'],
+                    required: true,
+                },
+                amount: { type: Number, default: 0, min: 0 },
+                currency: { type: String, default: 'NGN', uppercase: true },
+                trigger: {
+                    type: String,
+                    enum: ['registration', 'verification', 'activation', 'first_transaction'],
+                    default: 'verification',
+                },
+                isActive: { type: Boolean, default: true },
+            },
+        ],
+        default: [
+            { accountType: 'customer', amount: 500, currency: 'NGN', trigger: 'verification', isActive: true },
+            { accountType: 'vendor', amount: 2000, currency: 'NGN', trigger: 'activation', isActive: true },
+            { accountType: 'rider', amount: 1000, currency: 'NGN', trigger: 'verification', isActive: true },
+            { accountType: 'home_chef', amount: 2000, currency: 'GBP', trigger: 'activation', isActive: true },
+        ],
+    },
     // Rider Payout Policy Controls
     maxWeeklyWithdrawals: {
         type: Number,
@@ -228,6 +273,9 @@ const settingSchema = new mongoose_1.Schema({
         type: Boolean,
         default: true,
     },
+    // Stuart Delivery (UK) Integration
+    enableStuartDelivery: { type: Boolean, default: false },
+    stuartMode: { type: String, enum: ['sandbox', 'live'], default: 'live' },
 }, { timestamps: true });
 const Setting = mongoose_1.default.model('Setting', settingSchema);
 exports.default = Setting;

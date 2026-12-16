@@ -6,6 +6,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const admin_controller_1 = __importDefault(require("../controllers/admin.controller"));
+const referral_controller_1 = __importDefault(require("../controllers/referral.controller"));
+const homeChef_controller_1 = __importDefault(require("../controllers/homeChef.controller"));
+const accounting_controller_1 = __importDefault(require("../controllers/accounting.controller"));
 const foundingPartner_controller_1 = __importDefault(require("../controllers/foundingPartner.controller"));
 const promoBanner_controller_1 = __importDefault(require("../controllers/promoBanner.controller"));
 const upload_1 = require("../utils/upload");
@@ -1599,6 +1602,25 @@ router.get('/system-logs', (0, auth_middleware_1.checkPermission)(), admin_contr
  *         description: Referral tree and top referrer leaderboards returned
  */
 router.get('/referrals', (0, auth_middleware_1.checkPermission)('analytics.view'), admin_controller_1.default.getAllReferrals);
+// Referrals & Field Marketers
+router.get('/referrals/marketers', (0, auth_middleware_1.checkPermission)('analytics.view', 'users.read'), referral_controller_1.default.listMarketers);
+router.post('/referrals/marketers', (0, auth_middleware_1.checkPermission)('analytics.view', 'users.create', 'users.update'), referral_controller_1.default.createMarketer);
+router.patch('/referrals/marketers/:id', (0, auth_middleware_1.checkPermission)('analytics.view', 'users.update'), referral_controller_1.default.updateMarketer);
+router.patch('/referrals/marketers/:id/toggle', (0, auth_middleware_1.checkPermission)('analytics.view', 'users.update'), referral_controller_1.default.toggleMarketer);
+router.get('/referrals/registrations', (0, auth_middleware_1.checkPermission)('analytics.view', 'users.read'), referral_controller_1.default.listRegistrations);
+router.patch('/referrals/registrations/:id/status', (0, auth_middleware_1.checkPermission)('analytics.view', 'payouts.manage', 'users.update'), referral_controller_1.default.updatePaymentStatus);
+router.patch('/referrals/registrations/:id/attribution', (0, auth_middleware_1.checkPermission)('analytics.view', 'payouts.manage', 'users.update'), referral_controller_1.default.correctAttribution);
+router.get('/referrals/rates', (0, auth_middleware_1.checkPermission)('analytics.view'), referral_controller_1.default.getRates);
+router.put('/referrals/rates', (0, auth_middleware_1.checkPermission)('analytics.view'), referral_controller_1.default.updateRates);
+router.get('/referrals/export', (0, auth_middleware_1.checkPermission)('analytics.view', 'payouts.manage'), referral_controller_1.default.exportReferrals);
+// Home Chef applications
+router.get('/home-chef/applications', (0, auth_middleware_1.checkPermission)('restaurants.crud', 'restaurants.approve', 'users.read'), homeChef_controller_1.default.listApplications);
+router.get('/home-chef/applications/:id', (0, auth_middleware_1.checkPermission)('restaurants.crud', 'restaurants.approve', 'users.read'), homeChef_controller_1.default.getApplication);
+router.patch('/home-chef/applications/:id/status', (0, auth_middleware_1.checkPermission)('restaurants.crud', 'restaurants.approve'), homeChef_controller_1.default.updateApplicationStatus);
+router.post('/home-chef/applications/:id/approve', (0, auth_middleware_1.checkPermission)('restaurants.crud', 'restaurants.approve'), homeChef_controller_1.default.approveAndCreateOutlet);
+// Accounting summary
+router.get('/accounting/summary', (0, auth_middleware_1.checkPermission)('analytics.view', 'payouts.manage'), accounting_controller_1.default.getSummary);
+router.get('/accounting/export', (0, auth_middleware_1.checkPermission)('analytics.view', 'payouts.manage'), accounting_controller_1.default.exportSummary);
 // Reviews
 /**
  * @openapi

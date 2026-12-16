@@ -94,6 +94,19 @@ exports.PERMANENT_CATEGORIES = [
         icon: 'chef-category',
         image: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=600&q=80',
     },
+    {
+        name: 'Home Chef',
+        systemCode: 'HOME_CHEF',
+        sellingModel: 'FOOD_MENU',
+        order: 7,
+        sortOrder: 7,
+        isSystemPermanent: true,
+        isGlobal: true,
+        categoryKind: 'OUTLET',
+        description: 'Home cooks selling freshly prepared meals from their own kitchen',
+        icon: 'home-chef-category',
+        image: 'https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=600&q=80',
+    },
 ];
 /**
  * Ensures the permanent outlet verticals exist and are locked in MongoDB.
@@ -105,6 +118,12 @@ async function syncPermanentCategoryTree() {
         // are recorded as tombstones and must survive a restart.
         const tombstones = await categoryTombstone_model_1.default.find().select('systemCode');
         const deletedCodes = new Set(tombstones.map((t) => t.systemCode));
+        // New permanent categories go to the end. Existing categories keep the
+        // display order that the admin saved, so reordering survives restarts.
+        const lastCategory = await category_model_1.default.findOne().sort({ order: -1, sortOrder: -1 }).select('order sortOrder');
+        let nextOrder = Math.max(Number(lastCategory?.order ?? 0), Number(lastCategory?.sortOrder ?? 0)) + 1;
+        if (!lastCategory)
+            nextOrder = 1;
         for (const catDef of exports.PERMANENT_CATEGORIES) {
             if (deletedCodes.has(catDef.systemCode))
                 continue;
@@ -119,8 +138,6 @@ async function syncPermanentCategoryTree() {
                 existing.sellingModel = catDef.sellingModel;
                 existing.isSystemPermanent = true;
                 existing.categoryKind = 'OUTLET';
-                existing.order = catDef.order;
-                existing.sortOrder = catDef.sortOrder;
                 if (!existing.description)
                     existing.description = catDef.description;
                 if (!existing.image)
@@ -134,8 +151,8 @@ async function syncPermanentCategoryTree() {
                     name: catDef.name,
                     systemCode: catDef.systemCode,
                     sellingModel: catDef.sellingModel,
-                    order: catDef.order,
-                    sortOrder: catDef.sortOrder,
+                    order: nextOrder,
+                    sortOrder: nextOrder,
                     isSystemPermanent: true,
                     isGlobal: true,
                     isActive: true,
@@ -144,6 +161,7 @@ async function syncPermanentCategoryTree() {
                     icon: catDef.icon,
                     image: catDef.image,
                 });
+                nextOrder += 1;
             }
         }
         logger_1.default.info('✅ Verified permanent outlet types (restaurant, grocery, convenience, specialty, smokey wheels, signature chef).');
