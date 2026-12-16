@@ -252,6 +252,17 @@ class OrderService {
       : 0;
     data.smallOrderFee = appliedSmallOrderFee;
 
+    // Store the applicable tax snapshot for accounting and reporting
+    {
+      const cc = String((restaurant as any).countryCode || (restaurant as any).address?.countryCode || '').toUpperCase() ||
+        ((restaurant as any).baseCurrency === 'GBP' ? 'GB' : (restaurant as any).baseCurrency === 'EUR' ? 'IT' : 'NG');
+      const taxEntry: any = (setting?.taxRates || []).find((t: any) => t.isActive !== false && String(t.countryCode).toUpperCase() === cc);
+      const taxRate = Number(taxEntry?.rate) || 0;
+      data.taxRate = taxRate;
+      data.taxLabel = taxEntry?.label || 'VAT';
+      data.taxAmount = Math.round(computedFoodSubtotal * taxRate * 100) / 100;
+    }
+
     // Home Chef privacy-first delivery options
     if ((restaurant as any).isHomeChef) {
       data.isHomeChefOrder = true;
@@ -1947,6 +1958,33 @@ class OrderService {
     );
 
     return updatedOrder || order;
+  }
+
+  /**
+   * Verify the Home Chef collection PIN at handover. The rider does not see the PIN;
+   * the chef reads it to the rider and the rider enters it here.
+   */
+  async verifyCollectionPin(orderId: string, pin: string, userId: string, role: string): Promise<IOrder> {
+    const order = await Order.findById(orderId);
+    if (!order) throw new AppError('Order not found', 404);
+    if (!order.collectionPin) {
+      throw new AppError('This order does not use a collection PIN.', 400);
+    }
+    const riderId = (order.rider as any)?._id ? (order.rider as any)._id.toString() : order.rider?.toString();
+    if (role !== 'admin' && role !== 'staff' && riderId !== userId?.toString()) {
+      throw new AppError('Only the assigned courier can verify this collection PIN.', 403);
+    }
+    if (order.collectionPinVerified) return order;
+
+    const input = String(pin || '').trim();
+    const actual = String(order.collectionPin).trim();
+    if (!input || input !== actual) {
+      throw new AppError('Invalid collection PIN. Please check the PIN shown by the Home Chef.', 400);
+    }
+    order.collectionPinVerified = true;
+    order.collectionPinVerifiedAt = new Date();
+    await order.save();
+    return order;
   }
 
   /**

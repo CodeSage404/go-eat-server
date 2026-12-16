@@ -616,6 +616,13 @@ router.post(
   orderController.verifyDeliveryPin
 );
 
+router.post(
+  '/:id/verify-collection',
+  pinVerificationLimiter,
+  restrictTo(UserRole.RIDER, UserRole.ADMIN),
+  orderController.verifyCollectionPin
+);
+
 /**
  * @openapi
  * /api/v1/orders/{id}/traffic-status:

@@ -37,6 +37,13 @@ const orderSchema = z.object({
   deliveryNotes: z.string().optional(),
 });
 
+function maskContactPhone(phone?: string): string | undefined {
+  if (!phone) return phone;
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length < 4) return '••••';
+  return `•••• ${digits.slice(-3)}`;
+}
+
 class OrderController {
   public placeOrder = catchAsync(async (req: any, res: Response) => {
     const body = req.body || {};
@@ -228,7 +235,32 @@ class OrderController {
       });
     } else if (req.user.role === 'rider') {
       orders = await orderService.getRiderOrders(req.user._id);
-      orders = orders.map((ord: any) => orderService.maskHomeChefKitchenForRider(ord));
+      orders = orders.map((ord: any) => {
+        const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
+        orderService.maskHomeChefKitchenForRider(obj);
+        delete obj.collectionPin;
+        if (obj.customer && typeof obj.customer === 'object') {
+          obj.customer.phoneNumber = maskContactPhone(obj.customer.phoneNumber);
+          obj.customer.phone = maskContactPhone(obj.customer.phone);
+          delete obj.customer.email;
+        }
+        if (obj.restaurant && typeof obj.restaurant === 'object') {
+          obj.restaurant.businessPhone = maskContactPhone(obj.restaurant.businessPhone);
+          obj.restaurant.phone = maskContactPhone(obj.restaurant.phone);
+          obj.restaurant.phoneNumber = maskContactPhone(obj.restaurant.phoneNumber);
+        }
+        return obj;
+      });
+    } else if (req.user.role === 'customer') {
+      orders = orders.map((ord: any) => {
+        const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
+        if (obj.rider && typeof obj.rider === 'object') {
+          obj.rider.phoneNumber = maskContactPhone(obj.rider.phoneNumber);
+          obj.rider.phone = maskContactPhone(obj.rider.phone);
+          delete obj.rider.email;
+        }
+        return obj;
+      });
     }
 
     res.status(200).json({
@@ -260,6 +292,22 @@ class OrderController {
     }
     if (req.user.role === 'rider') {
       orderService.maskHomeChefKitchenForRider(orderObj);
+      delete orderObj.collectionPin;
+      if (orderObj.customer && typeof orderObj.customer === 'object') {
+        orderObj.customer.phoneNumber = maskContactPhone(orderObj.customer.phoneNumber);
+        orderObj.customer.phone = maskContactPhone(orderObj.customer.phone);
+        delete orderObj.customer.email;
+      }
+      if (orderObj.restaurant && typeof orderObj.restaurant === 'object') {
+        orderObj.restaurant.businessPhone = maskContactPhone(orderObj.restaurant.businessPhone);
+        orderObj.restaurant.phone = maskContactPhone(orderObj.restaurant.phone);
+        orderObj.restaurant.phoneNumber = maskContactPhone(orderObj.restaurant.phoneNumber);
+      }
+    }
+    if (req.user.role === 'customer' && orderObj.rider && typeof orderObj.rider === 'object') {
+      orderObj.rider.phoneNumber = maskContactPhone(orderObj.rider.phoneNumber);
+      orderObj.rider.phone = maskContactPhone(orderObj.rider.phone);
+      delete orderObj.rider.email;
     }
 
     res.status(200).json({
@@ -308,6 +356,19 @@ class OrderController {
       message: 'Delivery verified successfully',
       data: { order },
     });
+  });
+
+  /**
+   * Verify Home Chef collection PIN (courier enters the PIN shown by the chef at pickup)
+   */
+  public verifyCollectionPin = catchAsync(async (req: any, res: Response) => {
+    const { id } = req.params;
+    const pin = String(req.body?.pin || '').trim();
+    if (pin.length < 4 || pin.length > 6) {
+      throw new AppError('Collection PIN must be 4 to 6 digits', 400);
+    }
+    const order = await orderService.verifyCollectionPin(id, pin, req.user._id.toString(), req.user.role);
+    res.status(200).json({ status: 'success', message: 'Collection PIN verified successfully', data: { order } });
   });
 
   /**

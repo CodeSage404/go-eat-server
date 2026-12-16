@@ -78,6 +78,12 @@ class CategoryController {
       filter.isSystemPermanent = isSystemPermanent === 'true';
     }
 
+    // Customer-facing requests only get active categories. Admin requests pass
+    // includeCounts=true so they can still see and reactivate hidden rows.
+    if (includeCounts !== 'true') {
+      filter.isActive = true;
+    }
+
     if (restaurant && mongoose.Types.ObjectId.isValid(restaurant as string)) {
       const restObjId = new mongoose.Types.ObjectId(restaurant as string);
       if (onlyMine === 'true') {
@@ -196,6 +202,7 @@ class CategoryController {
       });
     }
 
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.status(200).json({
       status: 'success',
       results: categoryResults.length,

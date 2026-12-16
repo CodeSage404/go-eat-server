@@ -6,6 +6,48 @@ import { buildCountryFilter } from '../utils/locationResolver';
 
 class RestaurantService {
   /**
+   * Privacy-first: hide a Home Chef's exact kitchen address and coordinates from public responses.
+   */
+  public sanitizePublicRestaurant(restaurant: any): any {
+    if (!restaurant) return restaurant;
+    const obj = typeof restaurant.toObject === 'function' ? restaurant.toObject() : { ...restaurant };
+    if (!obj.isHomeChef) return obj;
+
+    const addr = obj.address || {};
+    obj.address = {
+      ...addr,
+      street: 'Residential location protected',
+      buildingName: '',
+      houseNumber: '',
+      flatUnit: '',
+      landmark: '',
+      collectionInstructions: '',
+    };
+
+    if (obj.location?.coordinates && obj.location.coordinates.length >= 2) {
+      // Approximate area only (about 10 km blur) so no public map pin shows the home.
+      obj.location = {
+        type: 'Point',
+        coordinates: [
+          Math.round(Number(obj.location.coordinates[0]) * 10) / 10,
+          Math.round(Number(obj.location.coordinates[1]) * 10) / 10,
+        ],
+      };
+    }
+
+    if (obj.owner && typeof obj.owner === 'object') {
+      obj.owner = { _id: obj.owner._id, name: obj.owner.name, profileImage: obj.owner.profileImage };
+    }
+
+    if (obj.homeChefProfile?.deliveryOptions?.selfDelivery) {
+      const sd = obj.homeChefProfile.deliveryOptions.selfDelivery;
+      delete sd.drivingLicenceNumber;
+      delete sd.insuranceCertUrl;
+      delete sd.insuranceExpiryDate;
+    }
+    return obj;
+  }
+  /**
    * Helper to attach live promo status, promo text, and active promos to restaurants
    */
   private async attachLivePromoDetails(restaurants: any[]): Promise<any[]> {
@@ -182,12 +224,13 @@ class RestaurantService {
 
     const restaurants = await Restaurant.find(query).sort(sortQuery);
     const augmented = await this.attachLivePromoDetails(restaurants);
+    const safe = augmented.map((r: any) => this.sanitizePublicRestaurant(r));
 
-    if (filters.shuffle && !filters.sort && augmented.length > 1) {
-      return this.shuffleRestaurants(augmented);
+    if (filters.shuffle && !filters.sort && safe.length > 1) {
+      return this.shuffleRestaurants(safe);
     }
 
-    return augmented;
+    return safe;
   }
 
   /**
@@ -270,7 +313,9 @@ class RestaurantService {
       };
     });
 
-    const augmented = await this.attachLivePromoDetails(mappedResults);
+    const augmented = (await this.attachLivePromoDetails(mappedResults)).map((r: any) =>
+      this.sanitizePublicRestaurant(r)
+    );
 
     // Apply explicit sorting if provided by client
     if (options.sort) {
@@ -300,8 +345,8 @@ class RestaurantService {
   async getRestaurantById(id: string): Promise<any | null> {
     const restaurant = await Restaurant.findById(id).populate('owner', 'name email profileImage');
     if (!restaurant) return null;
-    const [augmented] = await this.attachLivePromoDetails([restaurant]);
-    return augmented || restaurant;
+    const [augmented] = await Promise.all([this.attachLivePromoDetails([restaurant])]);
+    return this.sanitizePublicRestaurant(augmented?.[0] || restaurant);
   }
 
   /**
