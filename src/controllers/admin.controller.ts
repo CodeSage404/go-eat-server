@@ -2013,9 +2013,21 @@ class AdminController {
       settings = await Setting.create({});
     }
     const currentLandingHero = (settings as any).landingHero || {};
+    const existingImages = Array.isArray(currentLandingHero.images) ? currentLandingHero.images : [];
+    const label =
+      (typeof req.body?.label === 'string' && req.body.label.trim()) ||
+      path.basename(file.originalname || 'Hero Dish', '.png').replace(/[-_]+/g, ' ');
+    const newEntry = {
+      key: `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+      label,
+      url: imageUrl,
+    };
+
+    const mode = req.body?.mode === 'override' ? 'override' : 'gallery';
     (settings as any).landingHero = {
       ...currentLandingHero,
-      customOverrideUrl: imageUrl,
+      customOverrideUrl: mode === 'override' ? imageUrl : null,
+      images: [...existingImages, newEntry],
     };
     await settings.save();
 
@@ -2023,6 +2035,7 @@ class AdminController {
       status: 'success',
       data: {
         imageUrl,
+        addedImage: newEntry,
         landingHero: (settings as any).landingHero,
       },
     });

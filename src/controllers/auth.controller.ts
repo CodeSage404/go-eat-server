@@ -580,7 +580,105 @@ class AuthController {
       } catch {}
     }
 
-    const result = await authService.socialLogin('apple', id_token, role, fullName);
+    let result: any;
+    try {
+      result = await authService.socialLogin('apple', id_token, role, fullName);
+    } catch (err: any) {
+      const rawMessage = err?.message || 'Unable to complete Apple Sign In for this account.';
+      const safeMessage = String(rawMessage)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+      const errRedirect = `${clientRedirectUri}?error=${encodeURIComponent(rawMessage)}`;
+      const statusCode = typeof err?.statusCode === 'number' ? err.statusCode : 403;
+
+      return res.status(statusCode).send(`<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GoEatOne — Sign In Notice</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        min-height: 100vh;
+        box-sizing: border-box;
+        background: #F9FAFB;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #111827;
+      }
+      .card {
+        background: #FFFFFF;
+        border: 1px solid #E5E7EB;
+        border-radius: 24px;
+        padding: 36px 28px;
+        max-width: 420px;
+        width: 100%;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.08);
+      }
+      .badge {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: #FEF2F2;
+        border: 1px solid #FECACA;
+        color: #DC2626;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto 18px auto;
+        font-size: 26px;
+        font-weight: 800;
+      }
+      h2 {
+        font-size: 20px;
+        font-weight: 800;
+        margin: 0 0 10px 0;
+        color: #0F3725;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.6;
+        color: #4B5563;
+        margin: 0 0 24px 0;
+      }
+      .btn {
+        display: inline-block;
+        width: 100%;
+        box-sizing: border-box;
+        padding: 13px 20px;
+        border-radius: 9999px;
+        background: #0F3725;
+        color: #FFFFFF;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #9CA3AF;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">!</div>
+      <h2>Sign-In Could Not Be Completed</h2>
+      <p>${safeMessage}</p>
+      <a class="btn" href="${errRedirect}">Return to GoEatOne App</a>
+      <div class="hint">You can close this window and sign in with the matching GoEatOne app.</div>
+    </div>
+  </body>
+</html>`);
+    }
 
     const targetUrl = `${clientRedirectUri}?token=${encodeURIComponent(result.token)}&user=${encodeURIComponent(JSON.stringify(result.user))}`;
 

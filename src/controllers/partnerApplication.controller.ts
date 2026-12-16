@@ -8,6 +8,7 @@ import User, { UserRole, UserStatus } from '../models/user.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import emailService from '../services/email.service';
 import authService from '../services/auth.service';
+import referralService from '../services/referral.service';
 import logger from '../utils/logger';
 import { escapeRegex } from '../utils/security.util';
 
@@ -226,6 +227,10 @@ export const applyForPartnership = catchAsync(async (req: Request, res: Response
 
   const generatedPassword = `GoEatOne#${crypto.randomBytes(3).toString('hex').toUpperCase()}!`;
   const isNewUser = true;
+  const referralAttribution = await referralService.buildSignupAttribution(
+    req.body?.referralCode,
+    { email: normalizedEmail, phoneNumber: normalizedPhone }
+  );
 
   user = await User.create({
     name: resolvedOwnerName,
@@ -240,7 +245,12 @@ export const applyForPartnership = catchAsync(async (req: Request, res: Response
     isNigeria: market.countryCode === 'NG',
     isItaly: market.countryCode === 'IT',
     isUk: market.countryCode === 'GB',
+    ...referralAttribution,
   });
+
+  if (referralAttribution.referredBy || referralAttribution.referralMarketer) {
+    await referralService.createReferralRecord(user);
+  }
 
   // Check if restaurant already exists for this vendor
   let restaurant = await Restaurant.findOne({ owner: user._id });
