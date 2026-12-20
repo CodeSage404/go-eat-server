@@ -2014,20 +2014,31 @@ class AdminController {
     }
     const currentLandingHero = (settings as any).landingHero || {};
     const existingImages = Array.isArray(currentLandingHero.images) ? currentLandingHero.images : [];
+    const labelInput = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim() : '';
     const label =
-      (typeof req.body?.label === 'string' && req.body.label.trim()) ||
+      labelInput ||
       path.basename(file.originalname || 'Hero Dish', '.png').replace(/[-_]+/g, ' ');
+    const replaceKey = typeof req.body?.replaceKey === 'string' ? req.body.replaceKey.trim() : '';
     const newEntry = {
-      key: `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+      key: replaceKey || `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
       label,
       url: imageUrl,
     };
+
+    const nextImages =
+      replaceKey && existingImages.some((img: any) => img.key === replaceKey)
+        ? existingImages.map((img: any) =>
+            img.key === replaceKey
+              ? { ...img, url: imageUrl, label: labelInput || label }
+              : img
+          )
+        : [...existingImages, newEntry];
 
     const mode = req.body?.mode === 'override' ? 'override' : 'gallery';
     (settings as any).landingHero = {
       ...currentLandingHero,
       customOverrideUrl: mode === 'override' ? imageUrl : null,
-      images: [...existingImages, newEntry],
+      images: nextImages,
     };
     await settings.save();
 

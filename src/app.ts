@@ -267,10 +267,36 @@ class App {
       try {
         const settings: any = await Setting.findOne().lean();
         const cfg = settings?.landingHero || {};
-        const images = Array.isArray(cfg.images) && cfg.images.length > 0 ? cfg.images : defaultImages;
-        const unit: 'minutes' | 'days' = cfg.rotationIntervalUnit === 'minutes' ? 'minutes' : 'days';
-        const value = Math.max(1, Number(cfg.rotationIntervalValue ?? cfg.rotationIntervalDays ?? 14));
-        const intervalMs = unit === 'minutes' ? value * 60 * 1000 : value * 24 * 60 * 60 * 1000;
+        const hasCustomImages = Array.isArray(cfg.images) && cfg.images.length > 0;
+        const images = hasCustomImages ? cfg.images : defaultImages;
+
+        let days = 0;
+        let minutes = 0;
+        if (cfg.rotationIntervalDays !== undefined || cfg.rotationIntervalMinutes !== undefined) {
+          days = Math.max(0, Number(cfg.rotationIntervalDays || 0));
+          minutes = Math.max(0, Number(cfg.rotationIntervalMinutes || 0));
+        } else {
+          const legacyVal = Math.max(1, Number(cfg.rotationIntervalValue ?? 14));
+          if (cfg.rotationIntervalUnit === 'minutes') {
+            minutes = legacyVal;
+          } else {
+            days = legacyVal;
+          }
+        }
+
+        if (days === 0 && minutes === 0) {
+          const legacyVal = Math.max(1, Number(cfg.rotationIntervalValue ?? 14));
+          if (cfg.rotationIntervalUnit === 'minutes') {
+            minutes = legacyVal;
+          } else {
+            days = legacyVal;
+          }
+        }
+
+        const totalIntervalMinutes = Math.max(1, days * 1440 + minutes);
+        const unit: 'minutes' | 'days' = minutes > 0 && days === 0 ? 'minutes' : 'days';
+        const value = unit === 'minutes' ? totalIntervalMinutes : Math.max(1, days);
+        const intervalMs = totalIntervalMinutes * 60 * 1000;
         const startDate = cfg.rotationStartDate ? new Date(cfg.rotationStartDate) : new Date('2026-12-16T00:00:00.000Z');
         const elapsedMs = Math.max(0, Date.now() - startDate.getTime());
         const slotIndex = Math.floor(elapsedMs / intervalMs) % images.length;
@@ -287,7 +313,12 @@ class App {
             slotIndex,
             rotationIntervalUnit: unit,
             rotationIntervalValue: value,
-            rotationIntervalDays: unit === 'days' ? value : Math.max(1, Math.round(value / 1440)),
+            rotationIntervalDays: days,
+            rotationIntervalMinutes: minutes,
+            rotationDays: days,
+            rotationMinutes: minutes,
+            totalIntervalMinutes,
+            usingDefaultImages: !hasCustomImages,
             rotationStartDate: startDate.toISOString(),
             images,
           },
@@ -304,6 +335,11 @@ class App {
             rotationIntervalUnit: 'days',
             rotationIntervalValue: 14,
             rotationIntervalDays: 14,
+            rotationIntervalMinutes: 0,
+            rotationDays: 14,
+            rotationMinutes: 0,
+            totalIntervalMinutes: 14 * 1440,
+            usingDefaultImages: true,
             rotationStartDate: '2026-12-16T00:00:00.000Z',
             images: defaultImages,
           },

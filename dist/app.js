@@ -233,11 +233,39 @@ class App {
             try {
                 const settings = await setting_model_1.default.findOne().lean();
                 const cfg = settings?.landingHero || {};
-                const images = Array.isArray(cfg.images) && cfg.images.length > 0 ? cfg.images : defaultImages;
-                const intervalDays = Math.max(1, Number(cfg.rotationIntervalDays || 14));
+                const hasCustomImages = Array.isArray(cfg.images) && cfg.images.length > 0;
+                const images = hasCustomImages ? cfg.images : defaultImages;
+                let days = 0;
+                let minutes = 0;
+                if (cfg.rotationIntervalDays !== undefined || cfg.rotationIntervalMinutes !== undefined) {
+                    days = Math.max(0, Number(cfg.rotationIntervalDays || 0));
+                    minutes = Math.max(0, Number(cfg.rotationIntervalMinutes || 0));
+                }
+                else {
+                    const legacyVal = Math.max(1, Number(cfg.rotationIntervalValue ?? 14));
+                    if (cfg.rotationIntervalUnit === 'minutes') {
+                        minutes = legacyVal;
+                    }
+                    else {
+                        days = legacyVal;
+                    }
+                }
+                if (days === 0 && minutes === 0) {
+                    const legacyVal = Math.max(1, Number(cfg.rotationIntervalValue ?? 14));
+                    if (cfg.rotationIntervalUnit === 'minutes') {
+                        minutes = legacyVal;
+                    }
+                    else {
+                        days = legacyVal;
+                    }
+                }
+                const totalIntervalMinutes = Math.max(1, days * 1440 + minutes);
+                const unit = minutes > 0 && days === 0 ? 'minutes' : 'days';
+                const value = unit === 'minutes' ? totalIntervalMinutes : Math.max(1, days);
+                const intervalMs = totalIntervalMinutes * 60 * 1000;
                 const startDate = cfg.rotationStartDate ? new Date(cfg.rotationStartDate) : new Date('2026-12-16T00:00:00.000Z');
-                const elapsedDays = Math.max(0, Math.floor((Date.now() - startDate.getTime()) / (1000 * 60 * 60 * 24)));
-                const slotIndex = Math.floor(elapsedDays / intervalDays) % images.length;
+                const elapsedMs = Math.max(0, Date.now() - startDate.getTime());
+                const slotIndex = Math.floor(elapsedMs / intervalMs) % images.length;
                 const scheduled = images[slotIndex] || defaultImages[0];
                 const customOverrideUrl = cfg.customOverrideUrl || null;
                 return res.status(200).json({
@@ -248,7 +276,14 @@ class App {
                         isCustomOverride: Boolean(customOverrideUrl),
                         customOverrideUrl,
                         slotIndex,
-                        rotationIntervalDays: intervalDays,
+                        rotationIntervalUnit: unit,
+                        rotationIntervalValue: value,
+                        rotationIntervalDays: days,
+                        rotationIntervalMinutes: minutes,
+                        rotationDays: days,
+                        rotationMinutes: minutes,
+                        totalIntervalMinutes,
+                        usingDefaultImages: !hasCustomImages,
                         rotationStartDate: startDate.toISOString(),
                         images,
                     },
@@ -263,9 +298,53 @@ class App {
                         isCustomOverride: false,
                         customOverrideUrl: null,
                         slotIndex: 0,
+                        rotationIntervalUnit: 'days',
+                        rotationIntervalValue: 14,
                         rotationIntervalDays: 14,
+                        rotationIntervalMinutes: 0,
+                        rotationDays: 14,
+                        rotationMinutes: 0,
+                        totalIntervalMinutes: 14 * 1440,
+                        usingDefaultImages: true,
                         rotationStartDate: '2026-12-16T00:00:00.000Z',
                         images: defaultImages,
+                    },
+                });
+            }
+        });
+        this.app.get('/api/v1/runtime-config', async (_req, res) => {
+            const defaultProd = 'https://api.goeatone.com/api/v1';
+            const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+            res.setHeader('Cache-Control', 'no-store, max-age=0');
+            try {
+                const settings = await setting_model_1.default.findOne()
+                    .select('activeBackendEnv productionApiUrl developmentApiUrl')
+                    .lean();
+                const activeBackendEnv = settings?.activeBackendEnv === 'development' ? 'development' : 'production';
+                const productionApiUrl = String(settings?.productionApiUrl || defaultProd).replace(/\/$/, '');
+                const developmentApiUrl = String(settings?.developmentApiUrl || defaultDev).replace(/\/$/, '');
+                const activeApiUrl = activeBackendEnv === 'development' ? developmentApiUrl : productionApiUrl;
+                const activeSocketUrl = activeApiUrl.replace(/\/api\/v1\/?$/, '');
+                return res.status(200).json({
+                    status: 'success',
+                    data: {
+                        activeBackendEnv,
+                        productionApiUrl,
+                        developmentApiUrl,
+                        activeApiUrl,
+                        activeSocketUrl,
+                    },
+                });
+            }
+            catch {
+                return res.status(200).json({
+                    status: 'success',
+                    data: {
+                        activeBackendEnv: 'production',
+                        productionApiUrl: defaultProd,
+                        developmentApiUrl: defaultDev,
+                        activeApiUrl: defaultProd,
+                        activeSocketUrl: defaultProd.replace(/\/api\/v1\/?$/, ''),
                     },
                 });
             }

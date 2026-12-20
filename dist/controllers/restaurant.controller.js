@@ -267,6 +267,15 @@ class RestaurantController {
             // validatedData.data now only contains the fields allowed in vendorUpdateRestaurantSchema
             // all extra fields (like status, isTopSpot, popularityScore) have been stripped out.
             const updatePayload = { ...validatedData.data };
+            // Prevent unverified partners from going live or enabling open hours before verification approval
+            const wantsToOpen = updatePayload.isOpen === true ||
+                (updatePayload.openingHours &&
+                    typeof updatePayload.openingHours === 'object' &&
+                    Object.values(updatePayload.openingHours).some((h) => h && h.isOpen === true));
+            const isVerifiedPartner = restaurant.isVerified === true || restaurant.complianceStatus === 'approved';
+            if (wantsToOpen && !isVerifiedPartner) {
+                throw new appError_1.default('Please submit and verify your business documents before going live or accepting orders.', 403);
+            }
             const files = req.files;
             const uploadedLogo = files?.logo?.[0]?.path;
             const uploadedCover = files?.cover?.[0]?.path;

@@ -28,6 +28,17 @@ exports.MAIN_OUTLETS = {
             menuOrProducts: ['Street Food Categories', 'Food Images', 'Prices'],
         },
     },
+    'Signature Chef': {
+        id: 'Signature Chef',
+        title: 'Signature Chef',
+        description: 'Home chefs and independent culinary creators offering authentic, freshly prepared meals.',
+        onboardingRequirements: {
+            ...BASE_REQUIREMENTS,
+            compliance: ['Food Hygiene & Safety Certificate (Home Chef)'],
+            photos: ['Chef Logo / Portrait', 'Banner Image', 'Home Kitchen Area'],
+            menuOrProducts: ['Signature Dishes', 'Meal Images', 'Prices'],
+        },
+    },
     'Grocery': {
         id: 'Grocery',
         title: 'Grocery',
@@ -65,6 +76,7 @@ exports.MAIN_OUTLETS = {
 exports.MAIN_OUTLETS_ARRAY = [
     exports.MAIN_OUTLETS['Restaurant'],
     exports.MAIN_OUTLETS['Smokey Wheel'],
+    exports.MAIN_OUTLETS['Signature Chef'],
     exports.MAIN_OUTLETS['Grocery'],
     exports.MAIN_OUTLETS['Specialty Store'],
     exports.MAIN_OUTLETS['Convenience'],

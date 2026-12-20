@@ -149,6 +149,7 @@ export interface ISetting extends Document {
     rotationIntervalUnit?: 'minutes' | 'days';
     rotationIntervalValue?: number;
     rotationIntervalDays: number;
+    rotationIntervalMinutes?: number;
     rotationStartDate: Date;
     images: Array<{
       key: string;
@@ -429,7 +430,8 @@ const settingSchema = new Schema<ISetting>(
       customOverrideUrl: { type: String, default: null },
       rotationIntervalUnit: { type: String, enum: ['minutes', 'days'], default: 'days' },
       rotationIntervalValue: { type: Number, default: 14, min: 1 },
-      rotationIntervalDays: { type: Number, default: 14, min: 1 },
+      rotationIntervalDays: { type: Number, default: 14, min: 0 },
+      rotationIntervalMinutes: { type: Number, default: 0, min: 0 },
       rotationStartDate: { type: Date, default: () => new Date('2026-12-16T00:00:00.000Z') },
       images: {
         type: [

@@ -356,7 +356,7 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
     });
     // 1. Dispatch "Claim Your Provisional Business Profile" email to the applicant (NO passwords emailed per UK compliance)
     try {
-        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
+        const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
         const claimUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}&code=${encodeURIComponent(claimCode)}`;
         const optOutUrl = `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(normalizedEmail)}&token=${encodeURIComponent(optOutToken)}`;
         await email_service_1.default.sendPartnerApplicationReceived(normalizedEmail, {
@@ -429,17 +429,70 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
 exports.getAllPartnerApplications = (0, catchAsync_1.catchAsync)(async (req, res) => {
     const { status, search, page = 1, limit = 20 } = req.query;
     const filter = {};
+    const andClauses = [];
     if (status && status !== 'all') {
         filter.status = status;
     }
+    // Strict regional isolation from admin token region, ?country query, or x-country headers
+    const adminUser = req.user;
+    const adminRegion = adminUser?.adminRegion || 'ALL';
+    const rawCountry = adminRegion !== 'ALL' && adminRegion !== 'all'
+        ? adminRegion
+        : req.query.country ||
+            req.query.countryCode ||
+            req.headers['x-country'] ||
+            req.headers['x-country-code'];
+    if (rawCountry && rawCountry !== 'all' && rawCountry !== 'ALL') {
+        const clean = String(rawCountry).trim().toLowerCase();
+        if (['uk', 'gb', 'gbr', 'united kingdom', 'great britain'].includes(clean)) {
+            andClauses.push({
+                $or: [
+                    { countryCode: { $in: ['GB', 'UK'] } },
+                    { country: { $regex: '^(UK|United Kingdom|Great Britain|GB)$', $options: 'i' } },
+                    { phoneNumber: { $regex: '^\\+?44' } },
+                ],
+            }, { phoneNumber: { $not: /^(\+?234|0[789][01])/ } });
+        }
+        else if (['it', 'ita', 'italy', 'italia'].includes(clean)) {
+            andClauses.push({
+                $or: [
+                    { countryCode: 'IT' },
+                    { country: { $regex: '^(Italy|Italia|IT)$', $options: 'i' } },
+                    { phoneNumber: { $regex: '^\\+?39' } },
+                ],
+            }, { phoneNumber: { $not: /^(\+?234|0[789][01])/ } });
+        }
+        else if (['ng', 'nga', 'nigeria'].includes(clean)) {
+            andClauses.push({
+                $or: [
+                    { countryCode: 'NG' },
+                    { country: { $regex: '^(Nigeria|NG)$', $options: 'i' } },
+                    { phoneNumber: { $regex: '^(\\+?234|0[789][01])' } },
+                ],
+            }, { countryCode: { $nin: ['GB', 'UK', 'IT'] } }, { country: { $not: /^(UK|United Kingdom|Great Britain|GB|Italy|Italia|IT)$/i } });
+        }
+        else {
+            andClauses.push({
+                $or: [
+                    { country: new RegExp(`^${(0, security_util_1.escapeRegex)(rawCountry.trim())}$`, 'i') },
+                    { countryCode: rawCountry.trim().toUpperCase() },
+                ],
+            });
+        }
+    }
     if (search) {
         const s = (0, security_util_1.escapeRegex)(String(search).trim());
-        filter.$or = [
-            { businessName: { $regex: s, $options: 'i' } },
-            { ownerName: { $regex: s, $options: 'i' } },
-            { email: { $regex: s, $options: 'i' } },
-            { phoneNumber: { $regex: s, $options: 'i' } },
-        ];
+        andClauses.push({
+            $or: [
+                { businessName: { $regex: s, $options: 'i' } },
+                { ownerName: { $regex: s, $options: 'i' } },
+                { email: { $regex: s, $options: 'i' } },
+                { phoneNumber: { $regex: s, $options: 'i' } },
+            ],
+        });
+    }
+    if (andClauses.length > 0) {
+        filter.$and = andClauses;
     }
     const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
     const limitNum = Math.max(1, Math.min(100, parseInt(String(limit), 10) || 20));
@@ -537,7 +590,7 @@ exports.updatePartnerApplicationStatus = (0, catchAsync_1.catchAsync)(async (req
     // If status is updated to approved in the admin dashboard, dispatch Founding Partner Onboarding Email
     if (status === 'approved') {
         try {
-            const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app';
+            const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
             const approvedEmail = application.email.toLowerCase().trim();
             const claimProfileUrl = `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(approvedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`;
             await email_service_1.default.sendFoundingPartnerOnboarded(approvedEmail, {
@@ -674,7 +727,7 @@ exports.adminGrantAccess = (0, catchAsync_1.catchAsync)(async (req, res) => {
         await email_service_1.default.sendTemplateEmail(normalizedEmail, 'WELCOME_PARTNER', 'GoEat Vendor Portal — Access Granted!', {
             partnerName: application.ownerName,
             restaurantName: application.businessName,
-            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}`,
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}`,
             email: normalizedEmail,
             password: generatedPassword,
         }, 'partners');
@@ -798,7 +851,7 @@ exports.adminApproveApplication = (0, catchAsync_1.catchAsync)(async (req, res) 
             email: normalizedEmail,
             country: application.country || 'Nigeria',
             isFoundingPartner: true,
-            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`,
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(normalizedEmail)}${application.claimCode ? `&code=${encodeURIComponent(application.claimCode)}` : ''}`,
         });
         logger_1.default.info(`📧 Founding partner onboarding email dispatched upon approval to ${normalizedEmail}`);
     }

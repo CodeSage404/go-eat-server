@@ -127,6 +127,18 @@ class OrderController {
             if (!Object.values(order_model_1.OrderStatus).includes(status)) {
                 throw new appError_1.default('Invalid order status', 400);
             }
+            if (req.user.role === 'vendor' &&
+                (status === order_model_1.OrderStatus.ACCEPTED || status === order_model_1.OrderStatus.PREPARING)) {
+                let vendorRestaurant = await restaurant_model_1.default.findOne({ owner: req.user._id }).select('isVerified complianceStatus');
+                if (!vendorRestaurant && req.user.restaurantId) {
+                    vendorRestaurant = await restaurant_model_1.default.findById(req.user.restaurantId).select('isVerified complianceStatus');
+                }
+                if (vendorRestaurant &&
+                    vendorRestaurant.isVerified !== true &&
+                    vendorRestaurant.complianceStatus !== 'approved') {
+                    throw new appError_1.default('You cannot accept orders until your verification documents have been submitted and approved.', 403);
+                }
+            }
             const order = await order_service_1.default.updateOrderStatus(id, status, req.user._id, req.user.role, cancelReason, estimatedPrepTime ? Number(estimatedPrepTime) : undefined);
             res.status(200).json({
                 status: 'success',

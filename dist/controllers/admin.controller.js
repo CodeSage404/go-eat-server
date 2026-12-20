@@ -574,7 +574,7 @@ class AdminController {
                         phoneNumber: phone,
                         email: email.toLowerCase(),
                         isFoundingPartner: true,
-                        loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
+                        loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
                     });
                 }
                 catch (mailErr) {
@@ -1675,18 +1675,25 @@ class AdminController {
             }
             const currentLandingHero = settings.landingHero || {};
             const existingImages = Array.isArray(currentLandingHero.images) ? currentLandingHero.images : [];
-            const label = (typeof req.body?.label === 'string' && req.body.label.trim()) ||
+            const labelInput = typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim() : '';
+            const label = labelInput ||
                 path_1.default.basename(file.originalname || 'Hero Dish', '.png').replace(/[-_]+/g, ' ');
+            const replaceKey = typeof req.body?.replaceKey === 'string' ? req.body.replaceKey.trim() : '';
             const newEntry = {
-                key: `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+                key: replaceKey || `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
                 label,
                 url: imageUrl,
             };
+            const nextImages = replaceKey && existingImages.some((img) => img.key === replaceKey)
+                ? existingImages.map((img) => img.key === replaceKey
+                    ? { ...img, url: imageUrl, label: labelInput || label }
+                    : img)
+                : [...existingImages, newEntry];
             const mode = req.body?.mode === 'override' ? 'override' : 'gallery';
             settings.landingHero = {
                 ...currentLandingHero,
                 customOverrideUrl: mode === 'override' ? imageUrl : null,
-                images: [...existingImages, newEntry],
+                images: nextImages,
             };
             await settings.save();
             res.status(200).json({
@@ -1695,6 +1702,39 @@ class AdminController {
                     imageUrl,
                     addedImage: newEntry,
                     landingHero: settings.landingHero,
+                },
+            });
+        });
+        /**
+         * Switch global backend environment (production vs development) for web and mobile apps
+         */
+        this.updateRuntimeConfig = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const { activeBackendEnv, productionApiUrl, developmentApiUrl } = req.body || {};
+            if (activeBackendEnv !== 'production' && activeBackendEnv !== 'development') {
+                throw new appError_1.default("activeBackendEnv must be 'production' or 'development'.", 400);
+            }
+            const defaultProd = 'https://api.goeatone.com/api/v1';
+            const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+            const update = { activeBackendEnv };
+            if (typeof productionApiUrl === 'string' && productionApiUrl.trim()) {
+                update.productionApiUrl = productionApiUrl.trim().replace(/\/$/, '');
+            }
+            if (typeof developmentApiUrl === 'string' && developmentApiUrl.trim()) {
+                update.developmentApiUrl = developmentApiUrl.trim().replace(/\/$/, '');
+            }
+            const settings = await setting_model_1.default.findOneAndUpdate({}, { $set: update }, { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true });
+            const resolvedProd = String(settings?.productionApiUrl || defaultProd).replace(/\/$/, '');
+            const resolvedDev = String(settings?.developmentApiUrl || defaultDev).replace(/\/$/, '');
+            const activeApiUrl = activeBackendEnv === 'development' ? resolvedDev : resolvedProd;
+            const activeSocketUrl = activeApiUrl.replace(/\/api\/v1\/?$/, '');
+            res.status(200).json({
+                status: 'success',
+                data: {
+                    activeBackendEnv,
+                    productionApiUrl: resolvedProd,
+                    developmentApiUrl: resolvedDev,
+                    activeApiUrl,
+                    activeSocketUrl,
                 },
             });
         });
@@ -1725,9 +1765,10 @@ class AdminController {
                 'enableFreeDeliveryTiers', 'freeDeliveryTiers',
                 'enableExpressDelivery', 'expressDeliverySurcharge',
                 'enablePrivacyFirstDelivery',
-                'taxRates', 'referralPaymentRates',
+                'taxRates', 'referralPaymentRates', 'userReferralDiscount',
                 'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
                 'enableStuartDelivery', 'stuartMode',
+                'activeBackendEnv', 'productionApiUrl', 'developmentApiUrl',
                 'landingHero'
             ];
             const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;

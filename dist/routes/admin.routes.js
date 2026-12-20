@@ -1752,6 +1752,42 @@ const landingHeroPngUpload = (0, multer_1.default)({
  *         description: Invalid or non-PNG file provided
  */
 router.post('/landing-hero/upload', (0, auth_middleware_1.checkPermission)(), landingHeroPngUpload.single('image'), admin_controller_1.default.uploadLandingHeroImage);
+/**
+ * @openapi
+ * /api/v1/admin/runtime-config:
+ *   patch:
+ *     tags:
+ *       - Admin Settings
+ *     summary: Switch global backend API environment
+ *     description: Updates the active backend environment (production cPanel vs development Render) served to all web and mobile clients via /api/v1/runtime-config.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [activeBackendEnv]
+ *             properties:
+ *               activeBackendEnv:
+ *                 type: string
+ *                 enum: [production, development]
+ *               productionApiUrl:
+ *                 type: string
+ *               developmentApiUrl:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Global backend environment updated successfully
+ *       400:
+ *         description: Invalid activeBackendEnv value
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - Admin privileges required
+ */
+router.patch('/runtime-config', (0, auth_middleware_1.checkPermission)(), admin_controller_1.default.updateRuntimeConfig);
 // Founding Partners Programme controls
 router.get('/restaurants/:id/founding-partner', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.getStatus);
 router.post('/restaurants/:id/founding-partner/activate', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.activate);

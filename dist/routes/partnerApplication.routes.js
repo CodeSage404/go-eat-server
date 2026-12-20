@@ -323,6 +323,11 @@ router.post('/opt-out', partnerApplication_controller_1.optOutPartner);
  *           type: string
  *         description: Search by business name, owner name, email, or phone
  *       - in: query
+ *         name: country
+ *         schema:
+ *           type: string
+ *         description: Filter by country or region (e.g. NG, UK, IT, Nigeria, United Kingdom, Italy)
+ *       - in: query
  *         name: page
  *         schema:
  *           type: integer

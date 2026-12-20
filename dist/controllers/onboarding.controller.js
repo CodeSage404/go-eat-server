@@ -24,6 +24,7 @@ exports.vendorStep1SelectOutlet = (0, catchAsync_1.catchAsync)(async (req, res) 
     const validOutlets = [
         'Restaurant',
         'Smokey Wheel',
+        'Signature Chef',
         'Grocery',
         'Specialty Store',
         'Convenience',

@@ -47,6 +47,13 @@ class ReferralController {
             const data = await referral_service_1.default.getPortalData(req.user);
             res.status(200).json({ status: 'success', data });
         });
+        /**
+         * Authenticated user referral summary: personal referral code, share link, referrals, and discount policy.
+         */
+        this.getMyReferral = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const data = await referral_service_1.default.getMyReferralSummary(req.user._id);
+            res.status(200).json({ status: 'success', data });
+        });
         // ------------------------- Admin: Field marketers -------------------------
         this.listMarketers = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const marketers = await fieldMarketer_model_1.default.find().sort({ createdAt: -1 }).lean();
