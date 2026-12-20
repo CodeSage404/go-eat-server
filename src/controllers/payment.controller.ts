@@ -545,7 +545,7 @@ class PaymentController {
       orderId = orderId.split(',')[0].trim();
     }
 
-    // 2. Resolve target Web App Redirect URL (support https://goeatone.com and https://go-eat-webapp.vercel.app)
+    // 2. Resolve target Web App Redirect URL (default https://goeatone.com)
     let targetBaseUrl = 'https://goeatone.com';
     const referer = String(req.headers.referer || req.headers.origin || '').toLowerCase();
 
@@ -554,7 +554,6 @@ class PaymentController {
         const parsed = new URL(customRedirect);
         if (
           parsed.hostname.includes('goeatone.com') ||
-          parsed.hostname.includes('vercel.app') ||
           parsed.hostname.includes('localhost')
         ) {
           targetBaseUrl = parsed.origin;
@@ -564,8 +563,6 @@ class PaymentController {
           targetBaseUrl = customRedirect.replace(/\/$/, '');
         }
       }
-    } else if (referer.includes('vercel.app')) {
-      targetBaseUrl = 'https://go-eat-webapp.vercel.app';
     } else if (referer.includes('goeatone.com')) {
       targetBaseUrl = 'https://goeatone.com';
     } else if (referer.includes('localhost')) {
@@ -711,7 +708,6 @@ class PaymentController {
     }&provider=${encodeURIComponent(provider)}`;
 
     const targetRedirectUrl = `${cleanBase}/checkout?${queryParams}`;
-    const vercelRedirectUrl = `https://go-eat-webapp.vercel.app/checkout?${queryParams}`;
     const goeatoneRedirectUrl = `https://goeatone.com/checkout?${queryParams}`;
 
     const html = `<!DOCTYPE html>
@@ -858,9 +854,8 @@ class PaymentController {
     </a>
 
     <div class="alt-links">
-      <span>Alternative Web Links:</span><br>
-      <a href="${goeatoneRedirectUrl}">goeatone.com</a> |
-      <a href="${vercelRedirectUrl}">go-eat-webapp.vercel.app</a>
+      <span>Web Link:</span><br>
+      <a href="${goeatoneRedirectUrl}">goeatone.com</a>
     </div>
   </div>
 

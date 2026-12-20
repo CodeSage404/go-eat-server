@@ -1,6 +1,7 @@
 export type MainOutletType = 
   | 'Restaurant' 
   | 'Smokey Wheel' 
+  | 'Signature Chef'
   | 'Grocery' 
   | 'Specialty Store' 
   | 'Convenience'
@@ -60,6 +61,17 @@ export const MAIN_OUTLETS: Record<string, OutletConfig> = {
       menuOrProducts: ['Street Food Categories', 'Food Images', 'Prices'],
     },
   },
+  'Signature Chef': {
+    id: 'Signature Chef',
+    title: 'Signature Chef',
+    description: 'Home chefs and independent culinary creators offering authentic, freshly prepared meals.',
+    onboardingRequirements: {
+      ...BASE_REQUIREMENTS,
+      compliance: ['Food Hygiene & Safety Certificate (Home Chef)'],
+      photos: ['Chef Logo / Portrait', 'Banner Image', 'Home Kitchen Area'],
+      menuOrProducts: ['Signature Dishes', 'Meal Images', 'Prices'],
+    },
+  },
   'Grocery': {
     id: 'Grocery',
     title: 'Grocery',
@@ -98,6 +110,7 @@ export const MAIN_OUTLETS: Record<string, OutletConfig> = {
 export const MAIN_OUTLETS_ARRAY: OutletConfig[] = [
   MAIN_OUTLETS['Restaurant'],
   MAIN_OUTLETS['Smokey Wheel'],
+  MAIN_OUTLETS['Signature Chef'],
   MAIN_OUTLETS['Grocery'],
   MAIN_OUTLETS['Specialty Store'],
   MAIN_OUTLETS['Convenience'],

@@ -25,6 +25,7 @@ export const vendorStep1SelectOutlet = catchAsync(async (req: Request, res: Resp
   const validOutlets: MainOutletType[] = [
     'Restaurant',
     'Smokey Wheel',
+    'Signature Chef',
     'Grocery',
     'Specialty Store',
     'Convenience',

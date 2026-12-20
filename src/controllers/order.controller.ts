@@ -147,6 +147,30 @@ class OrderController {
       throw new AppError('Invalid order status', 400);
     }
 
+    if (
+      req.user.role === 'vendor' &&
+      (status === OrderStatus.ACCEPTED || status === OrderStatus.PREPARING)
+    ) {
+      let vendorRestaurant = await Restaurant.findOne({ owner: req.user._id }).select(
+        'isVerified complianceStatus'
+      );
+      if (!vendorRestaurant && req.user.restaurantId) {
+        vendorRestaurant = await Restaurant.findById(req.user.restaurantId).select(
+          'isVerified complianceStatus'
+        );
+      }
+      if (
+        vendorRestaurant &&
+        vendorRestaurant.isVerified !== true &&
+        vendorRestaurant.complianceStatus !== 'approved'
+      ) {
+        throw new AppError(
+          'You cannot accept orders until your verification documents have been submitted and approved.',
+          403
+        );
+      }
+    }
+
     const order = await orderService.updateOrderStatus(
       id as string,
       status as OrderStatus,

@@ -124,15 +124,30 @@ export interface ISetting extends Document {
   enablePrivacyFirstDelivery: boolean;
   taxRates: ITaxRateSetting[];
   referralPaymentRates: IReferralPaymentRateSetting[];
+  userReferralDiscount?: {
+    enabled: boolean;
+    discountPercentage: number;
+    maxDiscountAmount: number;
+    minOrderAmount: number;
+    expiryDays: number;
+    rewardReferrer: boolean;
+    rewardReferee: boolean;
+  };
   // Rider Payout Policy Controls
   maxWeeklyWithdrawals: number;
   enforceStrictBankNameMatch: boolean;
   // Stuart Delivery (UK) Integration
   enableStuartDelivery: boolean;
   stuartMode: 'sandbox' | 'live';
+  // Global Backend Environment Switcher (controls web & mobile API routing)
+  activeBackendEnv: 'production' | 'development';
+  productionApiUrl: string;
+  developmentApiUrl: string;
   // Landing Page Hero Food Image Rotation
   landingHero?: {
     customOverrideUrl?: string | null;
+    rotationIntervalUnit?: 'minutes' | 'days';
+    rotationIntervalValue?: number;
     rotationIntervalDays: number;
     rotationStartDate: Date;
     images: Array<{
@@ -374,6 +389,15 @@ const settingSchema = new Schema<ISetting>(
         { accountType: 'home_chef', amount: 2000, currency: 'GBP', trigger: 'activation', isActive: true },
       ],
     },
+    userReferralDiscount: {
+      enabled: { type: Boolean, default: true },
+      discountPercentage: { type: Number, default: 10, min: 1, max: 100 },
+      maxDiscountAmount: { type: Number, default: 2000, min: 0 },
+      minOrderAmount: { type: Number, default: 0, min: 0 },
+      expiryDays: { type: Number, default: 30, min: 1 },
+      rewardReferrer: { type: Boolean, default: true },
+      rewardReferee: { type: Boolean, default: true },
+    },
     // Rider Payout Policy Controls
     maxWeeklyWithdrawals: {
       type: Number,
@@ -386,9 +410,25 @@ const settingSchema = new Schema<ISetting>(
     // Stuart Delivery (UK) Integration
     enableStuartDelivery: { type: Boolean, default: false },
     stuartMode: { type: String, enum: ['sandbox', 'live'], default: 'live' },
-    // Landing Page Hero Food Image Rotation (2-week schedule + Admin PNG override)
+    // Global Backend Environment Switcher (controls web & mobile API routing)
+    activeBackendEnv: {
+      type: String,
+      enum: ['production', 'development'],
+      default: 'production',
+    },
+    productionApiUrl: {
+      type: String,
+      default: 'https://api.goeatone.com/api/v1',
+    },
+    developmentApiUrl: {
+      type: String,
+      default: 'https://go-eat-server-z96s.onrender.com/api/v1',
+    },
+    // Landing Page Hero Food Image Rotation (schedule + Admin PNG override)
     landingHero: {
       customOverrideUrl: { type: String, default: null },
+      rotationIntervalUnit: { type: String, enum: ['minutes', 'days'], default: 'days' },
+      rotationIntervalValue: { type: Number, default: 14, min: 1 },
       rotationIntervalDays: { type: Number, default: 14, min: 1 },
       rotationStartDate: { type: Date, default: () => new Date('2026-12-16T00:00:00.000Z') },
       images: {

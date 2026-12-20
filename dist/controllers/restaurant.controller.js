@@ -267,6 +267,17 @@ class RestaurantController {
             // validatedData.data now only contains the fields allowed in vendorUpdateRestaurantSchema
             // all extra fields (like status, isTopSpot, popularityScore) have been stripped out.
             const updatePayload = { ...validatedData.data };
+            const files = req.files;
+            const uploadedLogo = files?.logo?.[0]?.path;
+            const uploadedCover = files?.cover?.[0]?.path;
+            if (uploadedLogo || uploadedCover) {
+                updatePayload.images = {
+                    ...(restaurant.images || {}),
+                    ...(updatePayload.images || {}),
+                    ...(uploadedLogo ? { logo: uploadedLogo } : {}),
+                    ...(uploadedCover ? { cover: uploadedCover } : {}),
+                };
+            }
             const phoneVal = updatePayload.businessPhone || updatePayload.phone || updatePayload.phoneNumber || updatePayload.phoneContact;
             if (phoneVal) {
                 updatePayload.businessPhone = phoneVal;
@@ -464,6 +475,17 @@ class RestaurantController {
             }
             else {
                 updateData = { ...updateData };
+            }
+            const files = req.files;
+            const uploadedLogo = files?.logo?.[0]?.path;
+            const uploadedCover = files?.cover?.[0]?.path;
+            if (uploadedLogo || uploadedCover) {
+                updateData.images = {
+                    ...(restaurant.images || {}),
+                    ...(updateData.images || {}),
+                    ...(uploadedLogo ? { logo: uploadedLogo } : {}),
+                    ...(uploadedCover ? { cover: uploadedCover } : {}),
+                };
             }
             const phoneVal = updateData.businessPhone || updateData.phone || updateData.phoneNumber || updateData.phoneContact;
             if (phoneVal) {

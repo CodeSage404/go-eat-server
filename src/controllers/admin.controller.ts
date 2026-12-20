@@ -676,7 +676,7 @@ class AdminController {
             phoneNumber: phone,
             email: email.toLowerCase(),
             isFoundingPartner: true,
-            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://go-eat-webapp.vercel.app'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
+            loginUrl: `${process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com'}/partners/claim-profile?email=${encodeURIComponent(email.toLowerCase())}`,
           }
         );
       } catch (mailErr) {
@@ -2042,6 +2042,50 @@ class AdminController {
   });
 
   /**
+   * Switch global backend environment (production vs development) for web and mobile apps
+   */
+  public updateRuntimeConfig = catchAsync(async (req: Request, res: Response) => {
+    const { activeBackendEnv, productionApiUrl, developmentApiUrl } = req.body || {};
+
+    if (activeBackendEnv !== 'production' && activeBackendEnv !== 'development') {
+      throw new AppError("activeBackendEnv must be 'production' or 'development'.", 400);
+    }
+
+    const defaultProd = 'https://api.goeatone.com/api/v1';
+    const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+
+    const update: Record<string, string> = { activeBackendEnv };
+    if (typeof productionApiUrl === 'string' && productionApiUrl.trim()) {
+      update.productionApiUrl = productionApiUrl.trim().replace(/\/$/, '');
+    }
+    if (typeof developmentApiUrl === 'string' && developmentApiUrl.trim()) {
+      update.developmentApiUrl = developmentApiUrl.trim().replace(/\/$/, '');
+    }
+
+    const settings: any = await Setting.findOneAndUpdate(
+      {},
+      { $set: update },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
+    );
+
+    const resolvedProd = String(settings?.productionApiUrl || defaultProd).replace(/\/$/, '');
+    const resolvedDev = String(settings?.developmentApiUrl || defaultDev).replace(/\/$/, '');
+    const activeApiUrl = activeBackendEnv === 'development' ? resolvedDev : resolvedProd;
+    const activeSocketUrl = activeApiUrl.replace(/\/api\/v1\/?$/, '');
+
+    res.status(200).json({
+      status: 'success',
+      data: {
+        activeBackendEnv,
+        productionApiUrl: resolvedProd,
+        developmentApiUrl: resolvedDev,
+        activeApiUrl,
+        activeSocketUrl,
+      },
+    });
+  });
+
+  /**
    * Update platform settings (upserts singleton)
    */
   public updateSettings = catchAsync(async (req: Request, res: Response) => {
@@ -2068,9 +2112,10 @@ class AdminController {
       'enableFreeDeliveryTiers', 'freeDeliveryTiers',
       'enableExpressDelivery', 'expressDeliverySurcharge',
       'enablePrivacyFirstDelivery',
-      'taxRates', 'referralPaymentRates',
+      'taxRates', 'referralPaymentRates', 'userReferralDiscount',
       'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
       'enableStuartDelivery', 'stuartMode',
+      'activeBackendEnv', 'productionApiUrl', 'developmentApiUrl',
       'landingHero'
     ];
 

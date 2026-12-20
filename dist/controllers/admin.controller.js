@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const path_1 = __importDefault(require("path"));
 const crypto_1 = __importDefault(require("crypto"));
 const mongoose_1 = __importDefault(require("mongoose"));
 const user_model_1 = __importStar(require("../models/user.model"));
@@ -62,8 +63,10 @@ const email_util_1 = __importDefault(require("../utils/email.util"));
 const sms_util_1 = require("../utils/sms.util");
 const logger_1 = __importDefault(require("../utils/logger"));
 const referral_service_1 = __importDefault(require("../services/referral.service"));
+const cloudinary_1 = require("cloudinary");
 const catchAsync_1 = require("../utils/catchAsync");
 const appError_1 = __importDefault(require("../utils/appError"));
+const upload_1 = require("../utils/upload");
 const security_util_1 = require("../utils/security.util");
 class AdminController {
     constructor() {
@@ -1622,6 +1625,80 @@ class AdminController {
             });
         });
         /**
+         * Upload a PNG-only custom hero food image for the web app landing page
+         */
+        this.uploadLandingHeroImage = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const file = req.file;
+            if (!file) {
+                throw new appError_1.default('Please select a PNG image file to upload.', 400);
+            }
+            const isPngMime = file.mimetype === 'image/png';
+            const isPngExt = path_1.default.extname(file.originalname || '').toLowerCase() === '.png';
+            const buf = file.buffer;
+            const hasPngSignature = Boolean(buf) &&
+                buf.length >= 8 &&
+                buf[0] === 0x89 &&
+                buf[1] === 0x50 &&
+                buf[2] === 0x4e &&
+                buf[3] === 0x47 &&
+                buf[4] === 0x0d &&
+                buf[5] === 0x0a &&
+                buf[6] === 0x1a &&
+                buf[7] === 0x0a;
+            if (!isPngMime || !isPngExt || !hasPngSignature) {
+                throw new appError_1.default('Only valid PNG (.png) images are allowed for the landing hero.', 400);
+            }
+            let imageUrl = '';
+            if ((0, upload_1.shouldUseCloudinary)()) {
+                try {
+                    const result = await new Promise((resolve, reject) => {
+                        const stream = cloudinary_1.v2.uploader.upload_stream({ resource_type: 'image', format: 'png', folder: 'goeat/landing-hero' }, (err, uploaded) => {
+                            if (err || !uploaded)
+                                return reject(err || new Error('Cloudinary upload failed'));
+                            resolve(uploaded);
+                        });
+                        stream.end(buf);
+                    });
+                    imageUrl = result.secure_url;
+                }
+                catch {
+                    // Fallback to local storage
+                }
+            }
+            if (!imageUrl) {
+                const local = await (0, upload_1.saveFileLocally)(file, req);
+                imageUrl = local.secure_url;
+            }
+            let settings = await setting_model_1.default.findOne();
+            if (!settings) {
+                settings = await setting_model_1.default.create({});
+            }
+            const currentLandingHero = settings.landingHero || {};
+            const existingImages = Array.isArray(currentLandingHero.images) ? currentLandingHero.images : [];
+            const label = (typeof req.body?.label === 'string' && req.body.label.trim()) ||
+                path_1.default.basename(file.originalname || 'Hero Dish', '.png').replace(/[-_]+/g, ' ');
+            const newEntry = {
+                key: `custom-${Date.now()}-${Math.round(Math.random() * 1000)}`,
+                label,
+                url: imageUrl,
+            };
+            const mode = req.body?.mode === 'override' ? 'override' : 'gallery';
+            settings.landingHero = {
+                ...currentLandingHero,
+                customOverrideUrl: mode === 'override' ? imageUrl : null,
+                images: [...existingImages, newEntry],
+            };
+            await settings.save();
+            res.status(200).json({
+                status: 'success',
+                data: {
+                    imageUrl,
+                    addedImage: newEntry,
+                    landingHero: settings.landingHero,
+                },
+            });
+        });
+        /**
          * Update platform settings (upserts singleton)
          */
         this.updateSettings = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -1650,7 +1727,8 @@ class AdminController {
                 'enablePrivacyFirstDelivery',
                 'taxRates', 'referralPaymentRates',
                 'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
-                'enableStuartDelivery', 'stuartMode'
+                'enableStuartDelivery', 'stuartMode',
+                'landingHero'
             ];
             const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;
             const update = {};

@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
+const multer_1 = __importDefault(require("multer"));
 const admin_controller_1 = __importDefault(require("../controllers/admin.controller"));
 const referral_controller_1 = __importDefault(require("../controllers/referral.controller"));
 const homeChef_controller_1 = __importDefault(require("../controllers/homeChef.controller"));
@@ -1711,6 +1712,46 @@ router.get('/settings', (0, auth_middleware_1.checkPermission)(), admin_controll
  *         description: Settings updated
  */
 router.patch('/settings', (0, auth_middleware_1.checkPermission)(), admin_controller_1.default.updateSettings);
+const landingHeroPngUpload = (0, multer_1.default)({
+    storage: multer_1.default.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+        if (file.mimetype === 'image/png' && file.originalname.toLowerCase().endsWith('.png')) {
+            cb(null, true);
+        }
+        else {
+            cb(new Error('Only PNG images are allowed for the landing hero.'));
+        }
+    },
+});
+/**
+ * @openapi
+ * /api/v1/admin/landing-hero/upload:
+ *   post:
+ *     tags:
+ *       - Admin Settings
+ *     summary: Upload PNG image for landing page hero
+ *     description: Accepts a PNG image file only and sets it as the active landing page hero image override.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [image]
+ *             properties:
+ *               image:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       200:
+ *         description: Landing hero PNG uploaded and saved
+ *       400:
+ *         description: Invalid or non-PNG file provided
+ */
+router.post('/landing-hero/upload', (0, auth_middleware_1.checkPermission)(), landingHeroPngUpload.single('image'), admin_controller_1.default.uploadLandingHeroImage);
 // Founding Partners Programme controls
 router.get('/restaurants/:id/founding-partner', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.getStatus);
 router.post('/restaurants/:id/founding-partner/activate', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), (0, auth_middleware_1.checkPermission)('restaurants.crud'), foundingPartner_controller_1.default.activate);

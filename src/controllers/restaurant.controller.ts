@@ -259,6 +259,32 @@ class RestaurantController {
     // validatedData.data now only contains the fields allowed in vendorUpdateRestaurantSchema
     // all extra fields (like status, isTopSpot, popularityScore) have been stripped out.
     const updatePayload: any = { ...validatedData.data };
+
+    // Prevent unverified partners from going live or enabling open hours before verification approval
+    const wantsToOpen =
+      updatePayload.isOpen === true ||
+      (updatePayload.openingHours &&
+        typeof updatePayload.openingHours === 'object' &&
+        Object.values(updatePayload.openingHours).some((h: any) => h && h.isOpen === true));
+    const isVerifiedPartner =
+      restaurant.isVerified === true || restaurant.complianceStatus === 'approved';
+    if (wantsToOpen && !isVerifiedPartner) {
+      throw new AppError(
+        'Please submit and verify your business documents before going live or accepting orders.',
+        403
+      );
+    }
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    const uploadedLogo = files?.logo?.[0]?.path;
+    const uploadedCover = files?.cover?.[0]?.path;
+    if (uploadedLogo || uploadedCover) {
+      updatePayload.images = {
+        ...(restaurant.images || {}),
+        ...(updatePayload.images || {}),
+        ...(uploadedLogo ? { logo: uploadedLogo } : {}),
+        ...(uploadedCover ? { cover: uploadedCover } : {}),
+      };
+    }
     const phoneVal = updatePayload.businessPhone || updatePayload.phone || updatePayload.phoneNumber || updatePayload.phoneContact;
     if (phoneVal) {
       updatePayload.businessPhone = phoneVal;
@@ -486,6 +512,18 @@ class RestaurantController {
       updateData = { ...validatedData.data };
     } else {
       updateData = { ...updateData };
+    }
+
+    const files = req.files as { [fieldname: string]: Express.Multer.File[] } | undefined;
+    const uploadedLogo = files?.logo?.[0]?.path;
+    const uploadedCover = files?.cover?.[0]?.path;
+    if (uploadedLogo || uploadedCover) {
+      updateData.images = {
+        ...(restaurant.images || {}),
+        ...(updateData.images || {}),
+        ...(uploadedLogo ? { logo: uploadedLogo } : {}),
+        ...(uploadedCover ? { cover: uploadedCover } : {}),
+      };
     }
 
     const phoneVal = updateData.businessPhone || updateData.phone || updateData.phoneNumber || updateData.phoneContact;

@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import User, { IUser, UserStatus } from '../models/user.model';
 import FieldMarketer from '../models/fieldMarketer.model';
 import Referral, { ReferralAccountType, ReferralTrigger } from '../models/referral.model';
 import Setting from '../models/setting.model';
+import Promo from '../models/promo.model';
 import AppError from '../utils/appError';
 import logger from '../utils/logger';
 
@@ -199,6 +201,28 @@ class ReferralService {
 
       if (referrerUser) {
         await User.findByIdAndUpdate(referrerUser._id, { $inc: { referralCount: 1 } }).catch(() => undefined);
+
+        // Issue admin-configured single-use discount promo code(s) for user-to-user referrals
+        const discountCfg = (setting as any)?.userReferralDiscount;
+        if (!discountCfg || discountCfg.enabled !== false) {
+          const issuedNotes: string[] = [];
+          if (!discountCfg || discountCfg.rewardReferrer !== false) {
+            const refCode = await this.issueUserReferralPromo(referrerUser.name || 'Referrer', discountCfg);
+            if (refCode) issuedNotes.push(`Referrer promo: ${refCode}`);
+          }
+          if (!discountCfg || discountCfg.rewardReferee !== false) {
+            const newUserCode = await this.issueUserReferralPromo(user.name || 'New user', discountCfg);
+            if (newUserCode) issuedNotes.push(`Referee promo: ${newUserCode}`);
+          }
+          if (issuedNotes.length > 0) {
+            record.paymentHistory.push({
+              action: 'promo_issued',
+              note: `Issued user referral discount code(s): ${issuedNotes.join(' | ')}`,
+              at: new Date(),
+            } as any);
+            await record.save();
+          }
+        }
       } else if (fieldMarketer) {
         await FieldMarketer.findByIdAndUpdate(fieldMarketer._id, { $inc: { referralCount: 1 } } as any).catch(() => undefined);
       }
@@ -320,6 +344,95 @@ class ReferralService {
       referralLink: `https://goeatone.com/signup?ref=${marketer.code}`,
       referrals: safeReferrals,
       totals,
+    };
+  }
+
+  /**
+   * Issue a single-use Promo discount code for a qualified user-to-user referral.
+   */
+  async issueUserReferralPromo(recipientName: string, cfg: any = {}): Promise<string | null> {
+    try {
+      const discountPercentage = Math.max(1, Math.min(100, Number(cfg?.discountPercentage) || 10));
+      const maxDiscountAmount = Math.max(0, Number(cfg?.maxDiscountAmount ?? 2000));
+      const minOrderAmount = Math.max(0, Number(cfg?.minOrderAmount ?? 0));
+      const expiryDays = Math.max(1, Number(cfg?.expiryDays) || 30);
+      const expiryDate = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
+
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const code = `REF-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        try {
+          await Promo.create({
+            code,
+            discountPercentage,
+            ...(maxDiscountAmount > 0 ? { maxDiscountAmount } : {}),
+            minOrderAmount,
+            expiryDate,
+            isActive: true,
+            usageLimit: 1,
+            usedCount: 0,
+          });
+          logger.info(`🎟️ Issued referral discount promo ${code} (${discountPercentage}% off) for ${recipientName}`);
+          return code;
+        } catch (err: any) {
+          if (err?.code !== 11000) throw err;
+        }
+      }
+      return null;
+    } catch (err) {
+      logger.error('Failed to issue user referral promo:', err);
+      return null;
+    }
+  }
+
+  /**
+   * Get an authenticated customer's personal referral code, share link, referral history,
+   * and admin-configured discount policy.
+   */
+  async getMyReferralSummary(userId: string) {
+    const user = await User.findById(userId).select('name email referralCode referralCount referralEarnings');
+    if (!user) {
+      throw new AppError('User account not found', 404);
+    }
+
+    if (!user.referralCode) {
+      await user.save();
+    }
+
+    const [setting, referrals] = await Promise.all([
+      Setting.findOne().select('userReferralDiscount').lean(),
+      Referral.find({ referrerUser: user._id })
+        .select('registrantName accountType registrationDate verificationStatus activationStatus paymentHistory createdAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
+
+    return {
+      referralCode: user.referralCode,
+      referralLink: `https://goeatone.com/?ref=${encodeURIComponent(user.referralCode)}`,
+      referralCount: user.referralCount || referrals.length,
+      referralEarnings: user.referralEarnings || 0,
+      discountPolicy: (setting as any)?.userReferralDiscount || {
+        enabled: true,
+        discountPercentage: 10,
+        maxDiscountAmount: 2000,
+        minOrderAmount: 0,
+        expiryDays: 30,
+        rewardReferrer: true,
+        rewardReferee: true,
+      },
+      referrals: referrals.map((r: any) => ({
+        _id: r._id,
+        registrantName: String(r.registrantName || 'Friend').split(' ')[0],
+        accountType: r.accountType,
+        registrationDate: r.registrationDate || r.createdAt,
+        verificationStatus: r.verificationStatus,
+        activationStatus: r.activationStatus,
+        issuedPromos: Array.isArray(r.paymentHistory)
+          ? r.paymentHistory
+              .filter((h: any) => h.action === 'promo_issued')
+              .map((h: any) => h.note)
+          : [],
+      })),
     };
   }
 }

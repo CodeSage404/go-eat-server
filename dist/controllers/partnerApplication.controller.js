@@ -45,6 +45,7 @@ const user_model_1 = __importStar(require("../models/user.model"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const email_service_1 = __importDefault(require("../services/email.service"));
 const auth_service_1 = __importDefault(require("../services/auth.service"));
+const referral_service_1 = __importDefault(require("../services/referral.service"));
 const logger_1 = __importDefault(require("../utils/logger"));
 const security_util_1 = require("../utils/security.util");
 const NIGERIA_MARKET = {
@@ -202,6 +203,7 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
     }
     const generatedPassword = `GoEatOne#${crypto_1.default.randomBytes(3).toString('hex').toUpperCase()}!`;
     const isNewUser = true;
+    const referralAttribution = await referral_service_1.default.buildSignupAttribution(req.body?.referralCode, { email: normalizedEmail, phoneNumber: normalizedPhone });
     user = await user_model_1.default.create({
         name: resolvedOwnerName,
         email: normalizedEmail,
@@ -215,7 +217,11 @@ exports.applyForPartnership = (0, catchAsync_1.catchAsync)(async (req, res) => {
         isNigeria: market.countryCode === 'NG',
         isItaly: market.countryCode === 'IT',
         isUk: market.countryCode === 'GB',
+        ...referralAttribution,
     });
+    if (referralAttribution.referredBy || referralAttribution.referralMarketer) {
+        await referral_service_1.default.createReferralRecord(user);
+    }
     // Check if restaurant already exists for this vendor
     let restaurant = await restaurant_model_1.default.findOne({ owner: user._id });
     if (!restaurant) {

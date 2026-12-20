@@ -70,21 +70,11 @@ const memUpload = multer({
 });
 
 /**
- * Determines whether to upload to Cloudinary vs local cPanel storage based on config
+ * Determines whether to upload to Cloudinary vs local cPanel storage based on config.
+ * Disabled globally so all uploaded images route directly to cPanel local /uploads storage.
  */
 export const shouldUseCloudinary = (): boolean => {
-  const provider = (process.env.STORAGE_PROVIDER || '').toLowerCase();
-  if (provider === 'cpanel' || provider === 'local' || provider === 'disk') {
-    return false;
-  }
-  if (provider === 'cloudinary') {
-    return true;
-  }
-  return Boolean(
-    process.env.CLOUDINARY_CLOUD_NAME &&
-    process.env.CLOUDINARY_API_KEY &&
-    process.env.CLOUDINARY_API_SECRET
-  );
+  return false;
 };
 
 /**

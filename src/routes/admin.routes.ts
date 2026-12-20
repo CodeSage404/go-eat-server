@@ -1832,6 +1832,47 @@ router.post(
   adminController.uploadLandingHeroImage
 );
 
+/**
+ * @openapi
+ * /api/v1/admin/runtime-config:
+ *   patch:
+ *     tags:
+ *       - Admin Settings
+ *     summary: Switch global backend API environment
+ *     description: Updates the active backend environment (production cPanel vs development Render) served to all web and mobile clients via /api/v1/runtime-config.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [activeBackendEnv]
+ *             properties:
+ *               activeBackendEnv:
+ *                 type: string
+ *                 enum: [production, development]
+ *               productionApiUrl:
+ *                 type: string
+ *               developmentApiUrl:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Global backend environment updated successfully
+ *       400:
+ *         description: Invalid activeBackendEnv value
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - Admin privileges required
+ */
+router.patch(
+  '/runtime-config',
+  checkPermission(),
+  adminController.updateRuntimeConfig
+);
+
 // Founding Partners Programme controls
 router.get(
   '/restaurants/:id/founding-partner',

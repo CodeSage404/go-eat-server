@@ -353,7 +353,15 @@ class RestaurantService {
    * Update restaurant
    */
   async updateRestaurant(id: string, data: Partial<IRestaurant>): Promise<IRestaurant | null> {
-    return await Restaurant.findByIdAndUpdate(id, data, { returnDocument: 'after', runValidators: true });
+    const payload: any = { ...data };
+    // Merge logo/cover updates instead of replacing the whole images object.
+    if (payload.images && typeof payload.images === 'object') {
+      const { logo, cover } = payload.images as { logo?: string; cover?: string };
+      delete payload.images;
+      if (typeof logo === 'string' && logo) payload['images.logo'] = logo;
+      if (typeof cover === 'string' && cover) payload['images.cover'] = cover;
+    }
+    return await Restaurant.findByIdAndUpdate(id, payload, { returnDocument: 'after', runValidators: true });
   }
 
   /**

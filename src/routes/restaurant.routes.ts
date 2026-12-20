@@ -145,6 +145,10 @@ router.patch(
   '/my-restaurant',
   protect,
   restrictTo(UserRole.VENDOR),
+  upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+  ]),
   restaurantController.updateMyRestaurant
 );
 
@@ -338,6 +342,10 @@ router.post(
 router.patch(
   '/:id',
   restrictTo(UserRole.VENDOR, UserRole.ADMIN),
+  upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+  ]),
   restaurantController.updateRestaurant
 );
 

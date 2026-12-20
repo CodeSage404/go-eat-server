@@ -364,7 +364,17 @@ class RestaurantService {
      * Update restaurant
      */
     async updateRestaurant(id, data) {
-        return await restaurant_model_1.default.findByIdAndUpdate(id, data, { returnDocument: 'after', runValidators: true });
+        const payload = { ...data };
+        // Merge logo/cover updates instead of replacing the whole images object.
+        if (payload.images && typeof payload.images === 'object') {
+            const { logo, cover } = payload.images;
+            delete payload.images;
+            if (typeof logo === 'string' && logo)
+                payload['images.logo'] = logo;
+            if (typeof cover === 'string' && cover)
+                payload['images.cover'] = cover;
+        }
+        return await restaurant_model_1.default.findByIdAndUpdate(id, payload, { returnDocument: 'after', runValidators: true });
     }
     /**
      * Delete (deactivate) restaurant

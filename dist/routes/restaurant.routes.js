@@ -136,7 +136,10 @@ router.get('/my-restaurant', auth_middleware_1.protect, (0, auth_middleware_1.re
  *       404:
  *         description: No restaurant found
  */
-router.patch('/my-restaurant', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.VENDOR), restaurant_controller_1.default.updateMyRestaurant);
+router.patch('/my-restaurant', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.VENDOR), upload_1.upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+]), restaurant_controller_1.default.updateMyRestaurant);
 /**
  * @openapi
  * /api/v1/restaurants/me/verification-status:
@@ -293,7 +296,10 @@ router.post('/', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.VENDOR,
  *       403:
  *         description: Unauthorized
  */
-router.patch('/:id', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.VENDOR, user_model_1.UserRole.ADMIN), restaurant_controller_1.default.updateRestaurant);
+router.patch('/:id', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.VENDOR, user_model_1.UserRole.ADMIN), upload_1.upload.fields([
+    { name: 'logo', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+]), restaurant_controller_1.default.updateRestaurant);
 /**
  * @openapi
  * /api/v1/restaurants/{id}:

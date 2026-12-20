@@ -44,6 +44,14 @@ class ReferralController {
     res.status(200).json({ status: 'success', data });
   });
 
+  /**
+   * Authenticated user referral summary: personal referral code, share link, referrals, and discount policy.
+   */
+  public getMyReferral = catchAsync(async (req: any, res: Response) => {
+    const data = await referralService.getMyReferralSummary(req.user._id);
+    res.status(200).json({ status: 'success', data });
+  });
+
   // ------------------------- Admin: Field marketers -------------------------
 
   public listMarketers = catchAsync(async (req: Request, res: Response) => {

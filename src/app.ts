@@ -268,10 +268,12 @@ class App {
         const settings: any = await Setting.findOne().lean();
         const cfg = settings?.landingHero || {};
         const images = Array.isArray(cfg.images) && cfg.images.length > 0 ? cfg.images : defaultImages;
-        const intervalDays = Math.max(1, Number(cfg.rotationIntervalDays || 14));
+        const unit: 'minutes' | 'days' = cfg.rotationIntervalUnit === 'minutes' ? 'minutes' : 'days';
+        const value = Math.max(1, Number(cfg.rotationIntervalValue ?? cfg.rotationIntervalDays ?? 14));
+        const intervalMs = unit === 'minutes' ? value * 60 * 1000 : value * 24 * 60 * 60 * 1000;
         const startDate = cfg.rotationStartDate ? new Date(cfg.rotationStartDate) : new Date('2026-12-16T00:00:00.000Z');
-        const elapsedDays = Math.max(0, Math.floor((Date.now() - startDate.getTime()) / (1000 * 60 * 60 * 24)));
-        const slotIndex = Math.floor(elapsedDays / intervalDays) % images.length;
+        const elapsedMs = Math.max(0, Date.now() - startDate.getTime());
+        const slotIndex = Math.floor(elapsedMs / intervalMs) % images.length;
         const scheduled = images[slotIndex] || defaultImages[0];
         const customOverrideUrl = cfg.customOverrideUrl || null;
 
@@ -283,7 +285,9 @@ class App {
             isCustomOverride: Boolean(customOverrideUrl),
             customOverrideUrl,
             slotIndex,
-            rotationIntervalDays: intervalDays,
+            rotationIntervalUnit: unit,
+            rotationIntervalValue: value,
+            rotationIntervalDays: unit === 'days' ? value : Math.max(1, Math.round(value / 1440)),
             rotationStartDate: startDate.toISOString(),
             images,
           },
@@ -297,9 +301,52 @@ class App {
             isCustomOverride: false,
             customOverrideUrl: null,
             slotIndex: 0,
+            rotationIntervalUnit: 'days',
+            rotationIntervalValue: 14,
             rotationIntervalDays: 14,
             rotationStartDate: '2026-12-16T00:00:00.000Z',
             images: defaultImages,
+          },
+        });
+      }
+    });
+
+    this.app.get('/api/v1/runtime-config', async (_req: Request, res: Response) => {
+      const defaultProd = 'https://api.goeatone.com/api/v1';
+      const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+
+      try {
+        const settings: any = await Setting.findOne()
+          .select('activeBackendEnv productionApiUrl developmentApiUrl')
+          .lean();
+        const activeBackendEnv: 'production' | 'development' =
+          settings?.activeBackendEnv === 'development' ? 'development' : 'production';
+        const productionApiUrl = String(settings?.productionApiUrl || defaultProd).replace(/\/$/, '');
+        const developmentApiUrl = String(settings?.developmentApiUrl || defaultDev).replace(/\/$/, '');
+        const activeApiUrl =
+          activeBackendEnv === 'development' ? developmentApiUrl : productionApiUrl;
+        const activeSocketUrl = activeApiUrl.replace(/\/api\/v1\/?$/, '');
+
+        return res.status(200).json({
+          status: 'success',
+          data: {
+            activeBackendEnv,
+            productionApiUrl,
+            developmentApiUrl,
+            activeApiUrl,
+            activeSocketUrl,
+          },
+        });
+      } catch {
+        return res.status(200).json({
+          status: 'success',
+          data: {
+            activeBackendEnv: 'production',
+            productionApiUrl: defaultProd,
+            developmentApiUrl: defaultDev,
+            activeApiUrl: defaultProd,
+            activeSocketUrl: defaultProd.replace(/\/api\/v1\/?$/, ''),
           },
         });
       }
