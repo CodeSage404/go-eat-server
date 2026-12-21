@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const path_1 = __importDefault(require("path"));
 const cloudinary_1 = require("cloudinary");
 const multer_1 = __importDefault(require("multer"));
 const upload_1 = require("../utils/upload");
@@ -84,10 +85,18 @@ router.post('/image', upload_1.upload.single('image'), (0, catchAsync_1.catchAsy
     if (!req.file) {
         throw new appError_1.default('No image file provided', 400);
     }
+    let imageUrl = req.file.path || '';
+    if (!/^https?:\/\//i.test(imageUrl)) {
+        const publicBase = (process.env.API_PUBLIC_URL ||
+            process.env.PUBLIC_API_URL ||
+            `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+        const filename = req.file.filename || path_1.default.basename(imageUrl);
+        imageUrl = `${publicBase}/uploads/${filename}`;
+    }
     res.status(200).json({
         status: 'success',
         data: {
-            imageUrl: req.file.path,
+            imageUrl,
         },
     });
 }));

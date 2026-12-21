@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import { IRegionalFeeConfig, SupportedFeeMarket } from '../utils/regionalFees';
 
 export interface ICountryPaymentProvider {
   countryCode: string;
@@ -78,6 +79,7 @@ export interface ISetting extends Document {
   multiOutletExtraStopFee: number;
   riderBasePayout: number;
   riderPerKmPayout: number;
+  regionalFees?: Partial<Record<SupportedFeeMarket, Partial<IRegionalFeeConfig>>>;
   riderPayoutSchedule: 'daily' | 'weekly';
   riderPayoutDayOfWeek: 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
   defaultPaymentProvider: 'paystack' | 'flutterwave' | 'stripe' | 'monnify' | 'bachs';
@@ -446,6 +448,72 @@ const settingSchema = new Schema<ISetting>(
           { key: 'ramen', label: 'Signature Ramen', url: '/images/hero-ramen.png' },
           { key: 'pizza', label: 'Artisan Pizza', url: '/images/hero-pizza.png' },
           { key: 'spaghetti', label: 'Classic Spaghetti', url: '/images/hero-spaghetti.png' },
+        ],
+      },
+    },
+    // Per-country isolated fee settings (NG, UK, IT) — UK/IT NEVER fall back to NG values
+    regionalFees: {
+      NG: {
+        serviceFee: { type: Number },
+        minOrderAmount: { type: Number },
+        smallOrderFee: { type: Number },
+        smallOrderFeeThreshold: { type: Number },
+        deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+        deliveryBaseFee: { type: Number },
+        deliveryFeePerKm: { type: Number },
+        fixedDeliveryFee: { type: Number },
+        multiOutletExtraStopFee: { type: Number },
+        expressDeliverySurcharge: { type: Number },
+        riderBasePayout: { type: Number },
+        riderPerKmPayout: { type: Number },
+        firstBiteMaxFreeAmount: { type: Number },
+        freeDeliveryTiers: [
+          {
+            maxDistanceKm: { type: Number, required: true, min: 0 },
+            minBasketAmount: { type: Number, required: true, min: 0 },
+          },
+        ],
+      },
+      UK: {
+        serviceFee: { type: Number },
+        minOrderAmount: { type: Number },
+        smallOrderFee: { type: Number },
+        smallOrderFeeThreshold: { type: Number },
+        deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+        deliveryBaseFee: { type: Number },
+        deliveryFeePerKm: { type: Number },
+        fixedDeliveryFee: { type: Number },
+        multiOutletExtraStopFee: { type: Number },
+        expressDeliverySurcharge: { type: Number },
+        riderBasePayout: { type: Number },
+        riderPerKmPayout: { type: Number },
+        firstBiteMaxFreeAmount: { type: Number },
+        freeDeliveryTiers: [
+          {
+            maxDistanceKm: { type: Number, required: true, min: 0 },
+            minBasketAmount: { type: Number, required: true, min: 0 },
+          },
+        ],
+      },
+      IT: {
+        serviceFee: { type: Number },
+        minOrderAmount: { type: Number },
+        smallOrderFee: { type: Number },
+        smallOrderFeeThreshold: { type: Number },
+        deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+        deliveryBaseFee: { type: Number },
+        deliveryFeePerKm: { type: Number },
+        fixedDeliveryFee: { type: Number },
+        multiOutletExtraStopFee: { type: Number },
+        expressDeliverySurcharge: { type: Number },
+        riderBasePayout: { type: Number },
+        riderPerKmPayout: { type: Number },
+        firstBiteMaxFreeAmount: { type: Number },
+        freeDeliveryTiers: [
+          {
+            maxDistanceKm: { type: Number, required: true, min: 0 },
+            minBasketAmount: { type: Number, required: true, min: 0 },
+          },
         ],
       },
     },

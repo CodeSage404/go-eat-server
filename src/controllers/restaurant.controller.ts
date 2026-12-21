@@ -7,11 +7,19 @@ import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import PartnerApplication from '../models/partnerApplication.model';
 import { resolveRequestLocation } from '../utils/locationResolver';
 
-const daySchedule = z.object({
-  isOpen: z.boolean(),
-  open: z.string(),
-  close: z.string(),
-});
+const daySchedule = z
+  .object({
+    isOpen: z.boolean().default(true),
+    open: z.string().optional(),
+    close: z.string().optional(),
+    openTime: z.string().optional(),
+    closeTime: z.string().optional(),
+  })
+  .transform((d) => ({
+    isOpen: d.isOpen,
+    open: d.open || d.openTime || '09:00',
+    close: d.close || d.closeTime || '22:00',
+  }));
 
 const openingHoursSchema = z.object({
   Monday: daySchedule,

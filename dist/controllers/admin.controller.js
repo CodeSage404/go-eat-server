@@ -1769,7 +1769,7 @@ class AdminController {
                 'maxWeeklyWithdrawals', 'enforceStrictBankNameMatch',
                 'enableStuartDelivery', 'stuartMode',
                 'activeBackendEnv', 'productionApiUrl', 'developmentApiUrl',
-                'landingHero'
+                'landingHero', 'regionalFees'
             ];
             const writeOnlySecrets = AdminController.SETTINGS_SECRET_KEYS;
             const update = {};
@@ -1781,6 +1781,31 @@ class AdminController {
                     return;
                 update[key] = req.body[key];
             });
+            // Mirror NG regionalFees to legacy top-level fields if explicitly provided
+            if (update.regionalFees?.NG && typeof update.regionalFees.NG === 'object') {
+                const ng = update.regionalFees.NG;
+                const mirrorKeys = [
+                    'serviceFee',
+                    'minOrderAmount',
+                    'smallOrderFee',
+                    'smallOrderFeeThreshold',
+                    'deliveryFeeCalculationMode',
+                    'deliveryBaseFee',
+                    'deliveryFeePerKm',
+                    'fixedDeliveryFee',
+                    'multiOutletExtraStopFee',
+                    'expressDeliverySurcharge',
+                    'riderBasePayout',
+                    'riderPerKmPayout',
+                    'firstBiteMaxFreeAmount',
+                    'freeDeliveryTiers',
+                ];
+                mirrorKeys.forEach((k) => {
+                    if (ng[k] !== undefined && update[k] === undefined) {
+                        update[k] = ng[k];
+                    }
+                });
+            }
             const settings = await setting_model_1.default.findOneAndUpdate({}, { $set: update }, { returnDocument: 'after', upsert: true, runValidators: true });
             res.status(200).json({
                 status: 'success',

@@ -21,6 +21,11 @@ import Wallet from '../models/wallet.model';
 import Transaction, { TransactionType, TransactionStatus } from '../models/transaction.model';
 import { APP_CONSTANTS, SOCKET_EVENTS } from '../types/constants';
 import referralService from './referral.service';
+import {
+  resolveFeeMarketFromRestaurant,
+  resolveRegionalFees,
+  normalizeFeeMarket,
+} from '../utils/regionalFees';
 
 const STUART_DISPATCH_LOCK_MS = 5 * 60 * 1000;
 const RIDER_DISPATCH_LOCK_MS = 2 * 60 * 1000;
@@ -80,12 +85,16 @@ class OrderService {
       throw new AppError('Valid delivery location coordinates are required. Please select your address on the map.', 400);
     }
 
-    // 2. Fetch platform settings for fees & thresholds
+    // 2. Fetch platform settings for country-isolated fees & thresholds (NG / UK / IT)
     const setting = await Setting.findOne();
+    const orderMarket = resolveFeeMarketFromRestaurant(restaurant);
+    const regional = resolveRegionalFees(setting, orderMarket);
+    const roundMoney = (val: number) =>
+      orderMarket === 'NG' ? Math.round(val) : Math.round(val * 100) / 100;
     const maxRadius = restaurant.deliveryRadius || setting?.maxDeliveryDistance || 15;
-    const baseFee = setting?.deliveryBaseFee ?? 0;
-    const feePerKm = setting?.deliveryFeePerKm ?? 0;
-    const serviceFee = setting?.serviceFee ?? 0;
+    const baseFee = regional.deliveryBaseFee;
+    const feePerKm = regional.deliveryFeePerKm;
+    const serviceFee = regional.serviceFee;
 
     // 3. Server-side validation of items & price recalculation against FoodItem collection
     if (!data.items || data.items.length === 0) {
@@ -182,16 +191,16 @@ class OrderService {
       totalTimeInSeconds = (travelData.durationValue || Math.round(finalDistKm * 3 * 60)) + prepTimeInSeconds;
 
       // Delivery fee calculation: fixed vs dynamic distance (capped to max delivery distance to prevent fee spikes)
-      const isFixedMode = setting?.deliveryFeeCalculationMode === 'fixed';
-      const fixedFee = setting?.fixedDeliveryFee ?? 0;
+      const isFixedMode = regional.deliveryFeeCalculationMode === 'fixed';
+      const fixedFee = regional.fixedDeliveryFee;
       const maxDistanceCap = Number(setting?.maxDeliveryDistance) || 25;
       const effectiveDistKm = Math.min(finalDistKm, maxDistanceCap);
       const calculatedFee = isFixedMode
-        ? Math.round(fixedFee)
-        : Math.round(baseFee + (effectiveDistKm * feePerKm));
+        ? roundMoney(fixedFee)
+        : roundMoney(baseFee + (effectiveDistKm * feePerKm));
 
-      // Absolute safety cap on single-outlet delivery fee (max ₦2,500 or maxDistanceCap * feePerKm)
-      const maxDeliveryFeeCap = Math.round(baseFee + (maxDistanceCap * feePerKm));
+      // Absolute safety cap on single-outlet delivery fee
+      const maxDeliveryFeeCap = roundMoney(baseFee + (maxDistanceCap * feePerKm));
       let computedDeliveryFee = Math.min(calculatedFee, maxDeliveryFeeCap);
 
       // 1. Restaurant-Sponsored Free Delivery Campaign
@@ -206,10 +215,10 @@ class OrderService {
         }
       }
 
-      // 2. Free-Delivery Distance & Basket Threshold Tier Structure (Platform Tiers)
+      // 2. Free-Delivery Distance & Basket Threshold Tier Structure (Country-Isolated Platform Tiers)
       if (!data.isRestaurantSponsoredDelivery && setting?.enableFreeDeliveryTiers !== false) {
-        const tiers = (setting?.freeDeliveryTiers && setting.freeDeliveryTiers.length > 0)
-          ? [...setting.freeDeliveryTiers].sort((a, b) => a.maxDistanceKm - b.maxDistanceKm)
+        const tiers = (regional.freeDeliveryTiers && regional.freeDeliveryTiers.length > 0)
+          ? [...regional.freeDeliveryTiers].sort((a, b) => a.maxDistanceKm - b.maxDistanceKm)
           : [];
 
         const applicableTier = tiers.find((t) => effectiveDistKm <= t.maxDistanceKm);
@@ -224,18 +233,18 @@ class OrderService {
       // 3. Express / Priority Delivery Surcharge
       const isExpressMode = Boolean(data.deliveryMode === 'Express' || data.deliveryMode === 'Priority');
       if (isExpressMode && setting?.enableExpressDelivery !== false) {
-        const expressSurcharge = Number(setting?.expressDeliverySurcharge) || 0;
+        const expressSurcharge = Number(regional.expressDeliverySurcharge) || 0;
         data.isExpressDelivery = true;
         data.expressDeliveryFee = expressSurcharge;
-        computedDeliveryFee += expressSurcharge;
+        computedDeliveryFee = roundMoney(computedDeliveryFee + expressSurcharge);
       }
 
       data.deliveryFee = computedDeliveryFee;
       data.distanceKm = finalDistKm;
     } else if (!isPickup) {
-      const isFixedMode = setting?.deliveryFeeCalculationMode === 'fixed';
-      const fixedFee = setting?.fixedDeliveryFee ?? 0;
-      data.deliveryFee = isFixedMode ? Math.round(fixedFee) : Math.round(baseFee);
+      const isFixedMode = regional.deliveryFeeCalculationMode === 'fixed';
+      const fixedFee = regional.fixedDeliveryFee;
+      data.deliveryFee = isFixedMode ? roundMoney(fixedFee) : roundMoney(baseFee);
       data.distanceKm = 0;
     } else {
       data.deliveryFee = 0;
@@ -244,9 +253,9 @@ class OrderService {
 
     data.serviceFee = serviceFee;
 
-    // Small-order fee (basket below the configured threshold)
-    const smallOrderThreshold = Number(setting?.smallOrderFeeThreshold) || 0;
-    const smallOrderFeeSetting = Number(setting?.smallOrderFee) || 0;
+    // Small-order fee (basket below the country-configured threshold)
+    const smallOrderThreshold = Number(regional.smallOrderFeeThreshold) || 0;
+    const smallOrderFeeSetting = Number(regional.smallOrderFee) || 0;
     const appliedSmallOrderFee = !isPickup && smallOrderThreshold > 0 && computedFoodSubtotal < smallOrderThreshold
       ? smallOrderFeeSetting
       : 0;
@@ -366,8 +375,8 @@ class OrderService {
         if (!hasRedeemed || isStaffOrTester) {
           isFirstBiteOrder = true;
           const isTotallyFree = setting?.firstBiteIsTotallyFree !== false;
-          const maxFreeAmount = setting?.firstBiteMaxFreeAmount && setting.firstBiteMaxFreeAmount > 0
-            ? setting.firstBiteMaxFreeAmount
+          const maxFreeAmount = regional.firstBiteMaxFreeAmount > 0
+            ? regional.firstBiteMaxFreeAmount
             : 0;
 
           if (isTotallyFree) {
@@ -2000,22 +2009,34 @@ class OrderService {
   }) {
     const { outlets, deliveryCoordinates, deliveryAddressText, isPickup, customerId, deliveryMode } = params;
     const setting = await Setting.findOne();
-
-    const isFixedMode = setting?.deliveryFeeCalculationMode === 'fixed';
-    const fixedFee = setting?.fixedDeliveryFee ?? 0;
-
-    const baseFee = setting?.deliveryBaseFee ?? 0;
-    const feePerKm = setting?.deliveryFeePerKm ?? 0;
-    const serviceFee = setting?.serviceFee ?? 0;
-    const smallOrderFee = setting?.smallOrderFee ?? 0;
-    const smallOrderThreshold = setting?.smallOrderFeeThreshold ?? 0;
     const batchThresholdKm = setting?.batchPickupThresholdKm ?? 3.0;
-    const multiOutletExtraStopFee = setting?.multiOutletExtraStopFee ?? 0;
     const maxGlobalRadius = setting?.maxDeliveryDistance ?? 15;
+
+    // Fetch details for all outlets FIRST so fees resolve strictly by the outlet's country/currency
+    const restaurantDocs = await Restaurant.find({ _id: { $in: outlets.map((o) => o.restaurantId) } });
+    const restaurantMap = new Map(restaurantDocs.map((r) => [r._id.toString(), r]));
+    const primaryRestaurant = restaurantDocs[0];
+    const quoteMarket = primaryRestaurant
+      ? resolveFeeMarketFromRestaurant(primaryRestaurant)
+      : normalizeFeeMarket(deliveryAddressText);
+    const regional = resolveRegionalFees(setting, quoteMarket);
+    const roundMoney = (val: number) =>
+      quoteMarket === 'NG' ? Math.round(val) : Math.round(val * 100) / 100;
+
+    const isFixedMode = regional.deliveryFeeCalculationMode === 'fixed';
+    const fixedFee = regional.fixedDeliveryFee;
+    const baseFee = regional.deliveryBaseFee;
+    const feePerKm = regional.deliveryFeePerKm;
+    const serviceFee = regional.serviceFee;
+    const smallOrderFee = regional.smallOrderFee;
+    const smallOrderThreshold = regional.smallOrderFeeThreshold;
+    const multiOutletExtraStopFee = regional.multiOutletExtraStopFee;
 
     if (isPickup) {
       return {
         isPickup: true,
+        market: regional.market,
+        currency: regional.currency,
         deliveryFee: 0,
         serviceFee: 0,
         smallOrderFee: 0,
@@ -2036,10 +2057,6 @@ class OrderService {
     if (!hasValidCoords && !isFixedMode) {
       throw new AppError('Valid delivery coordinates or address are required to calculate delivery fees.', 400);
     }
-
-    // Fetch details for all outlets
-    const restaurantDocs = await Restaurant.find({ _id: { $in: outlets.map((o) => o.restaurantId) } });
-    const restaurantMap = new Map(restaurantDocs.map((r) => [r._id.toString(), r]));
 
     const outletQuotes = [];
     let totalSubtotal = 0;
@@ -2077,9 +2094,9 @@ class OrderService {
       const maxDistanceCap = Number(setting?.maxDeliveryDistance) || 25;
       const effectiveDistKm = Math.min(haversineDistKm, maxDistanceCap);
       const computedFee = isFixedMode
-        ? Math.round(fixedFee)
-        : Math.round(baseFee + (effectiveDistKm * feePerKm));
-      const maxDeliveryFeeCap = Math.round(baseFee + (maxDistanceCap * feePerKm));
+        ? roundMoney(fixedFee)
+        : roundMoney(baseFee + (effectiveDistKm * feePerKm));
+      const maxDeliveryFeeCap = roundMoney(baseFee + (maxDistanceCap * feePerKm));
       let singleTripFee = Math.min(computedFee, maxDeliveryFeeCap);
 
       // 1. Restaurant-Sponsored Free Delivery Campaign
@@ -2095,15 +2112,15 @@ class OrderService {
         }
       }
 
-      // 2. Free-Delivery Distance & Basket Threshold Tier Structure (Platform Tiers)
+      // 2. Free-Delivery Distance & Basket Threshold Tier Structure (Country-Isolated Platform Tiers)
       let isFreeTierApplied = false;
       let matchedTier: any = null;
       let freeTierHint = '';
       let freeTierMessage = '';
 
       if (!isRestaurantSponsored && setting?.enableFreeDeliveryTiers !== false) {
-        const tiers = (setting?.freeDeliveryTiers && setting.freeDeliveryTiers.length > 0)
-          ? [...setting.freeDeliveryTiers].sort((a, b) => a.maxDistanceKm - b.maxDistanceKm)
+        const tiers = (regional.freeDeliveryTiers && regional.freeDeliveryTiers.length > 0)
+          ? [...regional.freeDeliveryTiers].sort((a, b) => a.maxDistanceKm - b.maxDistanceKm)
           : [];
 
         const applicableTier = tiers.find((t) => effectiveDistKm <= t.maxDistanceKm);
@@ -2165,8 +2182,8 @@ class OrderService {
         routingMode = 'BATCHED_PICKUP';
         const totalBatchedDist = outletDistanceKm + Math.max(restA.distanceKm, restB.distanceKm);
         totalDeliveryFee = isFixedMode
-          ? Math.round(fixedFee + multiOutletExtraStopFee)
-          : Math.round(baseFee + (totalBatchedDist * feePerKm) + multiOutletExtraStopFee);
+          ? roundMoney(fixedFee + multiOutletExtraStopFee)
+          : roundMoney(baseFee + (totalBatchedDist * feePerKm) + multiOutletExtraStopFee);
 
         // If all outlets qualify for free delivery, waive batched delivery fee
         if (outletQuotes.every((o: any) => o.singleTripFee === 0)) {
@@ -2182,16 +2199,16 @@ class OrderService {
     // Express / Priority Delivery Surcharge
     const isExpressMode = Boolean(deliveryMode === 'Express' || deliveryMode === 'Priority');
     const expressSurcharge = (isExpressMode && setting?.enableExpressDelivery !== false)
-      ? (Number(setting?.expressDeliverySurcharge) || 0)
+      ? (Number(regional.expressDeliverySurcharge) || 0)
       : 0;
 
     if (isExpressMode && expressSurcharge > 0) {
-      totalDeliveryFee += expressSurcharge;
+      totalDeliveryFee = roundMoney(totalDeliveryFee + expressSurcharge);
     }
 
-    const appliedSmallOrderFee = totalSubtotal < smallOrderThreshold ? smallOrderFee : 0;
-    const totalFees = totalDeliveryFee + serviceFee + appliedSmallOrderFee;
-    const estimatedTotal = totalSubtotal + totalFees;
+    const appliedSmallOrderFee = smallOrderThreshold > 0 && totalSubtotal < smallOrderThreshold ? smallOrderFee : 0;
+    const totalFees = roundMoney(totalDeliveryFee + serviceFee + appliedSmallOrderFee);
+    const estimatedTotal = roundMoney(totalSubtotal + totalFees);
 
     // Check First Bite status for quote
     const envVal = String(process.env.FIRST_BITE_FREE_ORDER_ENABLED || '').trim().toLowerCase().replace(/['"]/g, '');
@@ -2214,7 +2231,7 @@ class OrderService {
         if (!hasRedeemed || isStaffOrTester) {
           isFirstBiteEligible = true;
           const isTotallyFree = setting?.firstBiteIsTotallyFree !== false;
-          const maxCap = setting?.firstBiteMaxFreeAmount || 0;
+          const maxCap = regional.firstBiteMaxFreeAmount || 0;
           if (isTotallyFree) {
             firstBiteDiscount = Math.min(estimatedTotal, maxCap);
           } else {

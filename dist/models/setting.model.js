@@ -323,6 +323,72 @@ const settingSchema = new mongoose_1.Schema({
             ],
         },
     },
+    // Per-country isolated fee settings (NG, UK, IT) — UK/IT NEVER fall back to NG values
+    regionalFees: {
+        NG: {
+            serviceFee: { type: Number },
+            minOrderAmount: { type: Number },
+            smallOrderFee: { type: Number },
+            smallOrderFeeThreshold: { type: Number },
+            deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+            deliveryBaseFee: { type: Number },
+            deliveryFeePerKm: { type: Number },
+            fixedDeliveryFee: { type: Number },
+            multiOutletExtraStopFee: { type: Number },
+            expressDeliverySurcharge: { type: Number },
+            riderBasePayout: { type: Number },
+            riderPerKmPayout: { type: Number },
+            firstBiteMaxFreeAmount: { type: Number },
+            freeDeliveryTiers: [
+                {
+                    maxDistanceKm: { type: Number, required: true, min: 0 },
+                    minBasketAmount: { type: Number, required: true, min: 0 },
+                },
+            ],
+        },
+        UK: {
+            serviceFee: { type: Number },
+            minOrderAmount: { type: Number },
+            smallOrderFee: { type: Number },
+            smallOrderFeeThreshold: { type: Number },
+            deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+            deliveryBaseFee: { type: Number },
+            deliveryFeePerKm: { type: Number },
+            fixedDeliveryFee: { type: Number },
+            multiOutletExtraStopFee: { type: Number },
+            expressDeliverySurcharge: { type: Number },
+            riderBasePayout: { type: Number },
+            riderPerKmPayout: { type: Number },
+            firstBiteMaxFreeAmount: { type: Number },
+            freeDeliveryTiers: [
+                {
+                    maxDistanceKm: { type: Number, required: true, min: 0 },
+                    minBasketAmount: { type: Number, required: true, min: 0 },
+                },
+            ],
+        },
+        IT: {
+            serviceFee: { type: Number },
+            minOrderAmount: { type: Number },
+            smallOrderFee: { type: Number },
+            smallOrderFeeThreshold: { type: Number },
+            deliveryFeeCalculationMode: { type: String, enum: ['dynamic_distance', 'fixed'] },
+            deliveryBaseFee: { type: Number },
+            deliveryFeePerKm: { type: Number },
+            fixedDeliveryFee: { type: Number },
+            multiOutletExtraStopFee: { type: Number },
+            expressDeliverySurcharge: { type: Number },
+            riderBasePayout: { type: Number },
+            riderPerKmPayout: { type: Number },
+            firstBiteMaxFreeAmount: { type: Number },
+            freeDeliveryTiers: [
+                {
+                    maxDistanceKm: { type: Number, required: true, min: 0 },
+                    minBasketAmount: { type: Number, required: true, min: 0 },
+                },
+            ],
+        },
+    },
 }, { timestamps: true });
 const Setting = mongoose_1.default.model('Setting', settingSchema);
 exports.default = Setting;

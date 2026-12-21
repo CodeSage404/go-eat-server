@@ -43,11 +43,19 @@ const appError_1 = __importDefault(require("../utils/appError"));
 const restaurant_model_1 = __importStar(require("../models/restaurant.model"));
 const partnerApplication_model_1 = __importDefault(require("../models/partnerApplication.model"));
 const locationResolver_1 = require("../utils/locationResolver");
-const daySchedule = zod_1.z.object({
-    isOpen: zod_1.z.boolean(),
-    open: zod_1.z.string(),
-    close: zod_1.z.string(),
-});
+const daySchedule = zod_1.z
+    .object({
+    isOpen: zod_1.z.boolean().default(true),
+    open: zod_1.z.string().optional(),
+    close: zod_1.z.string().optional(),
+    openTime: zod_1.z.string().optional(),
+    closeTime: zod_1.z.string().optional(),
+})
+    .transform((d) => ({
+    isOpen: d.isOpen,
+    open: d.open || d.openTime || '09:00',
+    close: d.close || d.closeTime || '22:00',
+}));
 const openingHoursSchema = zod_1.z.object({
     Monday: daySchedule,
     Tuesday: daySchedule,

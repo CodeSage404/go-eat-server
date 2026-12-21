@@ -12,6 +12,7 @@ const user_model_1 = __importDefault(require("../models/user.model"));
 const restaurant_model_1 = __importDefault(require("../models/restaurant.model"));
 const setting_model_1 = __importDefault(require("../models/setting.model"));
 const email_service_1 = __importDefault(require("../services/email.service"));
+const regionalFees_1 = require("../utils/regionalFees");
 const orderSchema = zod_1.z.object({
     restaurant: zod_1.z.string(),
     items: zod_1.z.array(zod_1.z.object({
@@ -377,32 +378,37 @@ class OrderController {
             });
         });
         /**
-         * Get public platform fee configuration (delivery base fee, rate per km, service fee)
+         * Get public platform fee configuration scoped strictly by country/market (NG, UK, IT)
          */
         this.getPublicFees = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const setting = await setting_model_1.default.findOne();
+            const marketInput = String(req.query.countryCode || req.query.country || req.query.market || 'NG');
+            const regional = (0, regionalFees_1.resolveRegionalFees)(setting, marketInput);
             res.status(200).json({
                 status: 'success',
                 data: {
-                    deliveryBaseFee: setting?.deliveryBaseFee ?? 0,
-                    deliveryFeePerKm: setting?.deliveryFeePerKm ?? 0,
-                    deliveryFeeCalculationMode: setting?.deliveryFeeCalculationMode ?? 'dynamic_distance',
-                    fixedDeliveryFee: setting?.fixedDeliveryFee ?? 0,
-                    serviceFee: setting?.serviceFee ?? 0,
-                    smallOrderFee: setting?.smallOrderFee ?? 0,
-                    smallOrderFeeThreshold: setting?.smallOrderFeeThreshold ?? 0,
+                    market: regional.market,
+                    currency: regional.currency,
+                    deliveryBaseFee: regional.deliveryBaseFee,
+                    deliveryFeePerKm: regional.deliveryFeePerKm,
+                    deliveryFeeCalculationMode: regional.deliveryFeeCalculationMode,
+                    fixedDeliveryFee: regional.fixedDeliveryFee,
+                    serviceFee: regional.serviceFee,
+                    smallOrderFee: regional.smallOrderFee,
+                    smallOrderFeeThreshold: regional.smallOrderFeeThreshold,
+                    minOrderAmount: regional.minOrderAmount,
                     batchPickupThresholdKm: setting?.batchPickupThresholdKm ?? 3.0,
-                    multiOutletExtraStopFee: setting?.multiOutletExtraStopFee ?? 0,
+                    multiOutletExtraStopFee: regional.multiOutletExtraStopFee,
                     maxDeliveryDistance: setting?.maxDeliveryDistance ?? 15,
                     firstBiteEnabled: (setting?.firstBiteEnabled === true) || (String(process.env.FIRST_BITE_FREE_ORDER_ENABLED || '').trim().toLowerCase().replace(/['"]/g, '') === 'true'),
                     firstBiteCampaignTitle: setting?.firstBiteCampaignTitle || 'Your First Bite is on Us',
                     firstBiteDescription: setting?.firstBiteDescription || 'Enjoy your first meal on us as a welcome gift from Go-Eat!',
                     firstBiteIsTotallyFree: setting?.firstBiteIsTotallyFree !== false,
-                    firstBiteMaxFreeAmount: setting?.firstBiteMaxFreeAmount ?? 0,
+                    firstBiteMaxFreeAmount: regional.firstBiteMaxFreeAmount,
                     enableFreeDeliveryTiers: setting?.enableFreeDeliveryTiers ?? false,
-                    freeDeliveryTiers: setting?.freeDeliveryTiers || [],
+                    freeDeliveryTiers: regional.freeDeliveryTiers,
                     enableExpressDelivery: setting?.enableExpressDelivery ?? true,
-                    expressDeliverySurcharge: setting?.expressDeliverySurcharge ?? 0,
+                    expressDeliverySurcharge: regional.expressDeliverySurcharge,
                 },
             });
         });

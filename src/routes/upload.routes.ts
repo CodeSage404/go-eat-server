@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import path from 'path';
 import { v2 as cloudinary } from 'cloudinary';
 import multer from 'multer';
 import { upload, saveFileLocally, shouldUseCloudinary } from '../utils/upload';
@@ -89,10 +90,21 @@ router.post(
       throw new AppError('No image file provided', 400);
     }
 
+    let imageUrl = req.file.path || '';
+    if (!/^https?:\/\//i.test(imageUrl)) {
+      const publicBase = (
+        process.env.API_PUBLIC_URL ||
+        process.env.PUBLIC_API_URL ||
+        `${req.protocol}://${req.get('host')}`
+      ).replace(/\/$/, '');
+      const filename = req.file.filename || path.basename(imageUrl);
+      imageUrl = `${publicBase}/uploads/${filename}`;
+    }
+
     res.status(200).json({
       status: 'success',
       data: {
-        imageUrl: req.file.path,
+        imageUrl,
       },
     });
   })

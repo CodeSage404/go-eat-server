@@ -28,7 +28,24 @@ const quoteFeeLimiter = (0, express_rate_limit_1.default)({
  *     tags:
  *       - Orders
  *     summary: Get public platform fee configuration
- *     description: Retrieve base delivery fee, per-km delivery rate, service fee, and small order thresholds set by admin.
+ *     description: Retrieve country-isolated base delivery fee, per-km delivery rate, service fee, and small order thresholds set by admin. For UK and IT, Nigeria fees are never used as fallback.
+ *     parameters:
+ *       - in: query
+ *         name: countryCode
+ *         schema:
+ *           type: string
+ *         description: Country code (NG, GB, UK, IT)
+ *       - in: query
+ *         name: country
+ *         schema:
+ *           type: string
+ *         description: Country name (Nigeria, United Kingdom, Italy)
+ *       - in: query
+ *         name: market
+ *         schema:
+ *           type: string
+ *           enum: [NG, UK, IT]
+ *         description: Explicit fee market override
  *     responses:
  *       200:
  *         description: Platform fee parameters returned successfully.
