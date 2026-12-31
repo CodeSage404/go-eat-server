@@ -61,8 +61,9 @@ class AuthController {
             });
             // Validate uniqueness against existing VERIFIED users (does NOT write to DB yet)
             const cleanData = await auth_service_1.default.validateUniqueness({
-                ...req.body,
+                ...this.pickSignupFields(req.body, false),
                 role: user_model_1.UserRole.CUSTOMER,
+                status: user_model_1.UserStatus.ACTIVE,
                 ...referralAttribution,
             });
             const identifier = cleanData.email || cleanData.phoneNumber;
@@ -100,7 +101,7 @@ class AuthController {
                 phoneNumber,
             });
             const cleanData = await auth_service_1.default.validateUniqueness({
-                ...req.body,
+                ...this.pickSignupFields(req.body, true),
                 hasSkippedRiderOnboarding: Boolean(req.body.hasSkippedRiderOnboarding),
                 role: user_model_1.UserRole.RIDER,
                 status: user_model_1.UserStatus.PENDING,
@@ -139,7 +140,7 @@ class AuthController {
                 phoneNumber,
             });
             const cleanData = await auth_service_1.default.validateUniqueness({
-                ...req.body,
+                ...this.pickSignupFields(req.body, false),
                 role: user_model_1.UserRole.VENDOR,
                 status: user_model_1.UserStatus.PENDING,
                 ...referralAttribution,
@@ -405,7 +406,8 @@ class AuthController {
             const { token, role } = req.body;
             if (!token)
                 throw new appError_1.default('Google token is required', 400);
-            const result = await auth_service_1.default.socialLogin('google', token, role || user_model_1.UserRole.CUSTOMER);
+            const safeRole = this.sanitizeSocialRole(role);
+            const result = await auth_service_1.default.socialLogin('google', token, safeRole);
             res.status(200).json({
                 status: 'success',
                 token: result.token,
@@ -416,7 +418,8 @@ class AuthController {
             const { token, role, name } = req.body;
             if (!token)
                 throw new appError_1.default('Apple token is required', 400);
-            const result = await auth_service_1.default.socialLogin('apple', token, role || user_model_1.UserRole.CUSTOMER, name);
+            const safeRole = this.sanitizeSocialRole(role);
+            const result = await auth_service_1.default.socialLogin('apple', token, safeRole, name);
             res.status(200).json({
                 status: 'success',
                 token: result.token,
@@ -424,13 +427,8 @@ class AuthController {
             });
         });
         this.appleAuthStart = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const role = req.query.role || user_model_1.UserRole.CUSTOMER;
-            const clientRedirectUri = req.query.redirect_uri ||
-                (role === user_model_1.UserRole.VENDOR
-                    ? 'go-eat-partners://apple-auth'
-                    : role === user_model_1.UserRole.RIDER
-                        ? 'go-eat-courier://apple-auth'
-                        : 'go-eat://apple-auth');
+            const role = this.sanitizeSocialRole(req.query.role);
+            const clientRedirectUri = this.sanitizeAppleRedirectUri(req.query.redirect_uri, role);
             let clientId = process.env.APPLE_SERVICES_ID || 'com.emmanuelnwafor.goeat.auth';
             if (role === user_model_1.UserRole.RIDER) {
                 clientId = process.env.APPLE_SERVICES_ID_RIDER || 'com.emmanuelnwafor.goeatdelivery.auth';
@@ -453,9 +451,10 @@ class AuthController {
                 try {
                     const decodedState = JSON.parse(Buffer.from(String(state), 'base64url').toString('utf8'));
                     if (decodedState.role)
-                        role = decodedState.role;
-                    if (decodedState.clientRedirectUri)
-                        clientRedirectUri = decodedState.clientRedirectUri;
+                        role = this.sanitizeSocialRole(decodedState.role);
+                    if (decodedState.clientRedirectUri) {
+                        clientRedirectUri = this.sanitizeAppleRedirectUri(decodedState.clientRedirectUri, role);
+                    }
                 }
                 catch (e) {
                     logger_1.default.warn('Failed to parse Apple state parameter:', e);
@@ -463,11 +462,11 @@ class AuthController {
             }
             if (error) {
                 const errUrl = `${clientRedirectUri}?error=${encodeURIComponent(String(error))}`;
-                return res.send(`<html><head><script>window.location.href = "${errUrl}";</script></head><body>Redirecting back to app...</body></html>`);
+                return res.send(`<html><head><script>window.location.href = ${JSON.stringify(errUrl)};</script></head><body>Redirecting back to app...</body></html>`);
             }
             if (!id_token) {
                 const noTokenUrl = `${clientRedirectUri}?error=${encodeURIComponent('No ID token returned by Apple')}`;
-                return res.send(`<html><head><script>window.location.href = "${noTokenUrl}";</script></head><body>Redirecting back to app...</body></html>`);
+                return res.send(`<html><head><script>window.location.href = ${JSON.stringify(noTokenUrl)};</script></head><body>Redirecting back to app...</body></html>`);
             }
             let fullName = undefined;
             if (userJson) {
@@ -573,26 +572,28 @@ class AuthController {
       <div class="badge">!</div>
       <h2>Sign-In Could Not Be Completed</h2>
       <p>${safeMessage}</p>
-      <a class="btn" href="${errRedirect}">Return to GoEatOne App</a>
+      <a class="btn" href="${this.escapeHtmlAttr(errRedirect)}">Return to GoEatOne App</a>
       <div class="hint">You can close this window and sign in with the matching GoEatOne app.</div>
     </div>
   </body>
 </html>`);
             }
             const targetUrl = `${clientRedirectUri}?token=${encodeURIComponent(result.token)}&user=${encodeURIComponent(JSON.stringify(result.user))}`;
+            const escapedTargetUrl = this.escapeHtmlAttr(targetUrl);
+            const jsTargetUrl = JSON.stringify(targetUrl);
             // Return clean white HTML with instant native redirect and animated spinner
             res.send(`<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="refresh" content="0;url=${targetUrl}" />
+    <meta http-equiv="refresh" content="0;url=${escapedTargetUrl}" />
     <title>Signing in to GoEatOne...</title>
     <script>
       try {
-        window.location.replace("${targetUrl}");
+        window.location.replace(${jsTargetUrl});
       } catch (e) {
-        window.location.href = "${targetUrl}";
+        window.location.href = ${jsTargetUrl};
       }
     </script>
     <style>
@@ -745,25 +746,31 @@ class AuthController {
             });
         });
         this.forgotPassword = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const { email, phoneNumber, role } = req.body;
-            const identifier = email || phoneNumber;
-            if (!identifier) {
-                throw new appError_1.default('Please provide email or phone number', 400);
+            const { email, role } = req.body;
+            const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+            if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+                throw new appError_1.default('Please provide a valid email address', 400);
             }
-            const query = email ? { email: email.toLowerCase() } : { phoneNumber };
-            const user = await user_model_1.default.findOne(query);
+            const user = await user_model_1.default.findOne({ email: cleanEmail });
             if (!user) {
                 if (role === 'vendor' || role === 'partner') {
                     throw new appError_1.default('No registered GoEatOne partner account found with this email. Please check your email or contact support.', 404);
                 }
                 if (role === 'customer') {
-                    throw new appError_1.default('No registered customer account found with this email or phone number. Please check your credentials or sign up.', 404);
+                    throw new appError_1.default('No registered customer account found with this email address. Please check your email or sign up.', 404);
                 }
-                throw new appError_1.default('No user found with that email or phone number', 404);
+                if (role === 'rider' || role === 'courier') {
+                    throw new appError_1.default('No registered courier account found with this email address.', 404);
+                }
+                throw new appError_1.default('No user found with that email address', 404);
             }
             // Role check: Ensure partner password reset is strictly restricted to partner accounts
             if ((role === 'vendor' || role === 'partner') && user.role !== user_model_1.UserRole.VENDOR) {
                 throw new appError_1.default('This email is not registered as a GoEatOne partner account. Please check your credentials or log in as a customer.', 403);
+            }
+            // Role check: Ensure courier password reset is strictly restricted to rider accounts
+            if ((role === 'rider' || role === 'courier') && user.role !== user_model_1.UserRole.RIDER) {
+                throw new appError_1.default('This email is not registered as a GoEatOne courier account.', 403);
             }
             // Role check: Ensure customer modal/portal password reset is strictly restricted to customer accounts
             if (role === 'customer' && user.role !== user_model_1.UserRole.CUSTOMER) {
@@ -780,40 +787,37 @@ class AuthController {
                     throw new appError_1.default('This account is not registered as a customer account.', 403);
                 }
             }
-            if (phoneNumber) {
-                await this.initiateVerification(phoneNumber, 'phone');
-            }
-            else if (email) {
-                await this.initiateVerification(email.toLowerCase(), 'email');
-            }
+            // Send 6-digit password reset code strictly via email
+            await this.initiateVerification(cleanEmail, undefined);
             res.status(200).json({
                 status: 'success',
-                message: 'OTP sent successfully. Please check your messages.',
+                message: 'Password reset code sent to your email address.',
             });
         });
         this.resetPassword = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const { email, phoneNumber, otp, newPassword, role } = req.body;
-            const identifier = email || phoneNumber;
-            if (!identifier || !otp || !newPassword) {
-                throw new appError_1.default('Please provide identifier, otp, and newPassword', 400);
+            const { email, otp, token, newPassword, password, role } = req.body;
+            const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+            const resetOtp = String(otp ?? token ?? '').trim();
+            const finalPassword = String(newPassword ?? password ?? '');
+            if (!cleanEmail || !resetOtp || !finalPassword) {
+                throw new appError_1.default('Please provide email, verification code, and new password', 400);
             }
-            let isValid = false;
-            if (phoneNumber) {
-                isValid = await (0, twilioVerify_util_1.checkWhatsAppVerification)(phoneNumber, otp);
+            if (finalPassword.length < 6) {
+                throw new appError_1.default('New password must be at least 6 characters long', 400);
             }
-            else if (email) {
-                isValid = await otp_util_1.default.verifyOTP(email.toLowerCase(), otp);
-            }
+            const isValid = await otp_util_1.default.verifyOTP(cleanEmail, resetOtp);
             if (!isValid) {
-                throw new appError_1.default('Invalid or expired OTP code', 400);
+                throw new appError_1.default('Invalid or expired verification code', 400);
             }
-            const query = email ? { email: email.toLowerCase() } : { phoneNumber };
-            const user = await user_model_1.default.findOne(query).select('+password');
+            const user = await user_model_1.default.findOne({ email: cleanEmail }).select('+password');
             if (!user) {
                 throw new appError_1.default('User not found', 404);
             }
             if ((role === 'vendor' || role === 'partner') && user.role !== user_model_1.UserRole.VENDOR) {
                 throw new appError_1.default('This account is not registered as a GoEatOne partner account.', 403);
+            }
+            if ((role === 'rider' || role === 'courier') && user.role !== user_model_1.UserRole.RIDER) {
+                throw new appError_1.default('This account is not registered as a GoEatOne courier account.', 403);
             }
             if (role === 'customer' && user.role !== user_model_1.UserRole.CUSTOMER) {
                 if (user.role === user_model_1.UserRole.VENDOR) {
@@ -823,7 +827,8 @@ class AuthController {
                     throw new appError_1.default('This account is not registered as a customer account.', 403);
                 }
             }
-            user.password = newPassword;
+            user.password = finalPassword;
+            user.hasChangedPassword = true;
             await user.save();
             res.status(200).json({
                 status: 'success',
@@ -901,7 +906,7 @@ class AuthController {
             try {
                 await email_service_1.default.sendOTP(cleanEmail, otp);
                 deliveredChannels.push('email');
-                logger_1.default.info(`📧 Verification OTP (${otp}) dispatched via email to ${cleanEmail}`);
+                logger_1.default.info(`📧 Verification OTP dispatched via email to ${cleanEmail}`);
             }
             catch (err) {
                 logger_1.default.warn(`⚠️ Failed to send verification email to ${cleanEmail}:`, err.message);
@@ -937,6 +942,82 @@ class AuthController {
             channelText = email ? 'email' : 'phone';
         }
         return { channel: channelText, remaining };
+    }
+    sanitizeSocialRole(rawRole) {
+        const allowed = [user_model_1.UserRole.CUSTOMER, user_model_1.UserRole.VENDOR, user_model_1.UserRole.RIDER];
+        const normalized = String(rawRole || user_model_1.UserRole.CUSTOMER).toLowerCase().trim();
+        if (!allowed.includes(normalized)) {
+            throw new appError_1.default('Invalid role for social sign-in', 403);
+        }
+        return normalized;
+    }
+    sanitizeAppleRedirectUri(rawUri, role) {
+        const defaultUri = role === user_model_1.UserRole.VENDOR
+            ? 'go-eat-partners://apple-auth'
+            : role === user_model_1.UserRole.RIDER
+                ? 'go-eat-courier://apple-auth'
+                : 'go-eat://apple-auth';
+        if (!rawUri || typeof rawUri !== 'string')
+            return defaultUri;
+        const trimmed = rawUri.trim();
+        const allowedPrefixes = [
+            'go-eat://',
+            'go-eat-courier://',
+            'go-eat-partners://',
+            'https://goeatone.com/',
+            'https://www.goeatone.com/',
+            'http://localhost:3000/',
+            'exp://',
+        ];
+        const isAllowed = allowedPrefixes.some((prefix) => trimmed.startsWith(prefix));
+        if (!isAllowed || /[\r\n"'<>]/.test(trimmed)) {
+            return defaultUri;
+        }
+        return trimmed;
+    }
+    escapeHtmlAttr(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+    pickSignupFields(body, allowCourierFields = false) {
+        const picked = {};
+        const commonAllowed = [
+            'name',
+            'email',
+            'phoneNumber',
+            'password',
+            'country',
+            'countryCode',
+            'isNigeria',
+            'isUk',
+            'isItaly',
+            'profileImage',
+            'referralCode',
+        ];
+        for (const key of commonAllowed) {
+            if (body && body[key] !== undefined)
+                picked[key] = body[key];
+        }
+        if (allowCourierFields) {
+            const courierAllowed = [
+                'vehicleType',
+                'vehicleNumber',
+                'vehicleSpecs',
+                'documents',
+                'dob',
+                'residentialAddress',
+                'emergencyContact',
+            ];
+            for (const key of courierAllowed) {
+                if (body && body[key] !== undefined)
+                    picked[key] = body[key];
+            }
+        }
+        return picked;
     }
 }
 exports.default = new AuthController();

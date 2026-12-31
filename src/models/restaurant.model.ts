@@ -31,6 +31,13 @@ export interface IRestaurant extends Document {
   cuisine: string[];
   rating: number;
   numReviews: number;
+  ratingBreakdown?: {
+    1: number;
+    2: number;
+    3: number;
+    4: number;
+    5: number;
+  };
   openingHours: {
     Monday: { isOpen: boolean; open: string; close: string; };
     Tuesday: { isOpen: boolean; open: string; close: string; };
@@ -287,6 +294,13 @@ const restaurantSchema = new Schema<IRestaurant>(
     numReviews: {
       type: Number,
       default: 0,
+    },
+    ratingBreakdown: {
+      1: { type: Number, default: 0 },
+      2: { type: Number, default: 0 },
+      3: { type: Number, default: 0 },
+      4: { type: Number, default: 0 },
+      5: { type: Number, default: 0 },
     },
     openingHours: {
       Monday: { isOpen: { type: Boolean, default: true }, open: { type: String, default: '08:00 AM' }, close: { type: String, default: '06:00 PM' } },
@@ -745,8 +759,8 @@ restaurantSchema.pre('save', function (this: any) {
   }
 
   if (!rest.baseCurrency || rest.baseCurrency === 'NGN') {
-    if (rest.countryCode === 'GB') rest.baseCurrency = 'GBP';
-    else if (rest.countryCode === 'IT') rest.baseCurrency = 'EUR';
+    if (rest.countryCode === 'GB' || rest.countryCode === 'UK' || rest.isUk) rest.baseCurrency = 'GBP';
+    else if (rest.countryCode === 'IT' || rest.isItaly) rest.baseCurrency = 'EUR';
     else if (rest.countryCode === 'NG') rest.baseCurrency = 'NGN';
   }
 

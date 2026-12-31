@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { SubscriptionController } from '../controllers/subscription.controller';
-import { protect } from '../middleware/auth.middleware';
+import { protect, restrictTo } from '../middleware/auth.middleware';
+import { UserRole } from '../models/user.model';
 
 const router = Router();
 
@@ -56,7 +57,7 @@ const router = Router();
  *       500:
  *         description: Internal server error
  */
-router.get('/admin/all', protect, SubscriptionController.getAllSubscriptionsAdmin);
+router.get('/admin/all', protect, restrictTo(UserRole.ADMIN), SubscriptionController.getAllSubscriptionsAdmin);
 
 /**
  * @openapi
@@ -83,7 +84,7 @@ router.get('/admin/all', protect, SubscriptionController.getAllSubscriptionsAdmi
  *       500:
  *         description: Internal server error
  */
-router.patch('/admin/:id/cancel', protect, SubscriptionController.cancelSubscriptionAdmin);
+router.patch('/admin/:id/cancel', protect, restrictTo(UserRole.ADMIN), SubscriptionController.cancelSubscriptionAdmin);
 
 /**
  * @openapi
@@ -176,7 +177,7 @@ router.get('/:restaurantId/current', protect, SubscriptionController.getCurrentS
  *       500:
  *         description: Internal server error
  */
-router.post('/:restaurantId/update', protect, SubscriptionController.updateSubscription);
+router.post('/:restaurantId/update', protect, restrictTo(UserRole.ADMIN), SubscriptionController.updateSubscription);
 
 /**
  * @openapi
@@ -359,7 +360,7 @@ router.post('/bacs-mandate', protect, SubscriptionController.setupBacsDirectDebi
  *       500:
  *         description: Internal server error
  */
-router.get('/admin/bacs-mandates', protect, SubscriptionController.getBacsMandatesAdmin);
+router.get('/admin/bacs-mandates', protect, restrictTo(UserRole.ADMIN), SubscriptionController.getBacsMandatesAdmin);
 
 /**
  * @openapi
@@ -405,6 +406,6 @@ router.get('/admin/bacs-mandates', protect, SubscriptionController.getBacsMandat
  *       500:
  *         description: Internal server error
  */
-router.patch('/admin/bacs-mandates/:id/verify', protect, SubscriptionController.verifyBacsMandateAdmin);
+router.patch('/admin/bacs-mandates/:id/verify', protect, restrictTo(UserRole.ADMIN), SubscriptionController.verifyBacsMandateAdmin);
 
 export default router;

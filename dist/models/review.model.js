@@ -53,10 +53,29 @@ const reviewSchema = new mongoose_1.Schema({
     },
     rating: {
         type: Number,
-        required: [true, 'Please provide a rating'],
+        required: [true, 'Please provide an overall kitchen experience rating'],
         min: 1,
         max: 5,
     },
+    itemRatings: [
+        {
+            foodItem: {
+                type: mongoose_1.Schema.Types.ObjectId,
+                ref: 'FoodItem',
+                required: true,
+            },
+            name: {
+                type: String,
+                trim: true,
+            },
+            rating: {
+                type: Number,
+                required: true,
+                min: 1,
+                max: 5,
+            },
+        },
+    ],
     comment: {
         type: String,
         trim: true,
@@ -71,27 +90,94 @@ const reviewSchema = new mongoose_1.Schema({
 }, {
     timestamps: true,
 });
-// Calculate average rating for restaurant after saving review
+reviewSchema.index({ restaurant: 1, createdAt: -1 });
+reviewSchema.index({ 'itemRatings.foodItem': 1 });
+// Calculate independent overall kitchen rating: Total stars received / Number of ratings (1 decimal)
 reviewSchema.statics.calcAverageRating = async function (restaurantId) {
+    const objectId = new mongoose_1.default.Types.ObjectId(restaurantId);
     const stats = await this.aggregate([
-        { $match: { restaurant: restaurantId } },
+        { $match: { restaurant: objectId } },
         {
             $group: {
                 _id: '$restaurant',
-                nRating: { $sum: 1 },
-                avgRating: { $avg: '$rating' },
+                numReviews: { $sum: 1 },
+                totalStars: { $sum: '$rating' },
+                star1: { $sum: { $cond: [{ $eq: ['$rating', 1] }, 1, 0] } },
+                star2: { $sum: { $cond: [{ $eq: ['$rating', 2] }, 1, 0] } },
+                star3: { $sum: { $cond: [{ $eq: ['$rating', 3] }, 1, 0] } },
+                star4: { $sum: { $cond: [{ $eq: ['$rating', 4] }, 1, 0] } },
+                star5: { $sum: { $cond: [{ $eq: ['$rating', 5] }, 1, 0] } },
             },
         },
     ]);
-    if (stats.length > 0) {
-        await mongoose_1.default.model('Restaurant').findByIdAndUpdate(restaurantId, {
-            ratingsAverage: Math.round(stats[0].avgRating * 10) / 10,
-            ratingsQuantity: stats[0].nRating,
-        });
-    }
+    const breakdown = {
+        1: stats[0]?.star1 || 0,
+        2: stats[0]?.star2 || 0,
+        3: stats[0]?.star3 || 0,
+        4: stats[0]?.star4 || 0,
+        5: stats[0]?.star5 || 0,
+    };
+    const numReviews = stats[0]?.numReviews || 0;
+    const rating = numReviews > 0
+        ? Math.round((stats[0].totalStars / numReviews) * 10) / 10
+        : 0;
+    await mongoose_1.default.model('Restaurant').findByIdAndUpdate(objectId, {
+        rating,
+        numReviews,
+        ratingBreakdown: breakdown,
+    });
+    return { rating, numReviews, ratingBreakdown: breakdown };
 };
-reviewSchema.post('save', function () {
-    this.constructor.calcAverageRating(this.restaurant);
+// Calculate individual food item rating: Total stars received / Number of ratings (1 decimal)
+reviewSchema.statics.calcFoodItemRating = async function (foodItemId) {
+    const objectId = new mongoose_1.default.Types.ObjectId(foodItemId);
+    const stats = await this.aggregate([
+        { $match: { 'itemRatings.foodItem': objectId } },
+        { $unwind: '$itemRatings' },
+        { $match: { 'itemRatings.foodItem': objectId } },
+        {
+            $group: {
+                _id: '$itemRatings.foodItem',
+                numReviews: { $sum: 1 },
+                totalStars: { $sum: '$itemRatings.rating' },
+                star1: { $sum: { $cond: [{ $eq: ['$itemRatings.rating', 1] }, 1, 0] } },
+                star2: { $sum: { $cond: [{ $eq: ['$itemRatings.rating', 2] }, 1, 0] } },
+                star3: { $sum: { $cond: [{ $eq: ['$itemRatings.rating', 3] }, 1, 0] } },
+                star4: { $sum: { $cond: [{ $eq: ['$itemRatings.rating', 4] }, 1, 0] } },
+                star5: { $sum: { $cond: [{ $eq: ['$itemRatings.rating', 5] }, 1, 0] } },
+            },
+        },
+    ]);
+    const breakdown = {
+        1: stats[0]?.star1 || 0,
+        2: stats[0]?.star2 || 0,
+        3: stats[0]?.star3 || 0,
+        4: stats[0]?.star4 || 0,
+        5: stats[0]?.star5 || 0,
+    };
+    const numReviews = stats[0]?.numReviews || 0;
+    const rating = numReviews > 0
+        ? Math.round((stats[0].totalStars / numReviews) * 10) / 10
+        : 0;
+    await mongoose_1.default.model('FoodItem').findByIdAndUpdate(objectId, {
+        rating,
+        numReviews,
+        ratingBreakdown: breakdown,
+    });
+    return { rating, numReviews, ratingBreakdown: breakdown };
+};
+reviewSchema.post('save', async function () {
+    const ReviewModel = this.constructor;
+    try {
+        await ReviewModel.calcAverageRating(this.restaurant);
+        if (Array.isArray(this.itemRatings) && this.itemRatings.length > 0) {
+            const uniqueIds = Array.from(new Set(this.itemRatings.map((ir) => ir.foodItem.toString())));
+            await Promise.all(uniqueIds.map((id) => ReviewModel.calcFoodItemRating(new mongoose_1.default.Types.ObjectId(id))));
+        }
+    }
+    catch (err) {
+        console.error('Error recalculating ratings after review save:', err);
+    }
 });
 const Review = mongoose_1.default.model('Review', reviewSchema);
 exports.default = Review;

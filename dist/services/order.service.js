@@ -64,7 +64,7 @@ class OrderService {
     /**
      * Place a new order
      */
-    async placeOrder(data) {
+    async placeOrder(data, options) {
         const restaurant = await restaurant_model_1.default.findById(data.restaurant);
         if (!restaurant) {
             throw new appError_1.default('Restaurant not found', 404);
@@ -148,8 +148,50 @@ class OrderService {
                     activeSalePrice = Number(food.salePrice);
                 }
             }
-            const addonsTotal = (item.selectedAddons || []).reduce((acc, addon) => acc + (Number(addon.price) || 0), 0);
-            const verifiedUnitPrice = verifiedPrice + addonsTotal;
+            // Validate selected addons/options strictly against DB FoodItem definitions (prevent negative/forged prices)
+            const dbOptionPrices = new Map();
+            if (Array.isArray(food.comboOptions)) {
+                for (const opt of food.comboOptions) {
+                    if (opt?.name)
+                        dbOptionPrices.set(opt.name.trim().toLowerCase(), Math.max(0, Number(opt.price) || 0));
+                    if (opt?._id)
+                        dbOptionPrices.set(String(opt._id), Math.max(0, Number(opt.price) || 0));
+                }
+            }
+            if (Array.isArray(food.optionGroups)) {
+                for (const grp of food.optionGroups) {
+                    for (const opt of grp?.options || []) {
+                        if (opt?.name)
+                            dbOptionPrices.set(opt.name.trim().toLowerCase(), Math.max(0, Number(opt.price) || 0));
+                        if (opt?._id)
+                            dbOptionPrices.set(String(opt._id), Math.max(0, Number(opt.price) || 0));
+                    }
+                }
+            }
+            const rawAddons = Array.isArray(item.selectedAddons) ? item.selectedAddons : [];
+            const sanitizedAddons = rawAddons.map((addon) => {
+                if (!addon || typeof addon !== 'object')
+                    return addon;
+                const idKey = addon._id ? String(addon._id) : '';
+                const nameKey = addon.name ? String(addon.name).trim().toLowerCase() : '';
+                let verifiedAddonPrice;
+                if (idKey && dbOptionPrices.has(idKey)) {
+                    verifiedAddonPrice = dbOptionPrices.get(idKey);
+                }
+                else if (nameKey && dbOptionPrices.has(nameKey)) {
+                    verifiedAddonPrice = dbOptionPrices.get(nameKey);
+                }
+                else {
+                    const submitted = Number(addon.price);
+                    if (!Number.isFinite(submitted) || submitted < 0) {
+                        throw new appError_1.default(`Invalid negative addon price for "${addon.name || 'option'}"`, 400);
+                    }
+                    verifiedAddonPrice = submitted;
+                }
+                return { ...addon, price: verifiedAddonPrice };
+            });
+            const addonsTotal = sanitizedAddons.reduce((acc, addon) => acc + Math.max(0, Number(addon?.price) || 0), 0);
+            const verifiedUnitPrice = Math.max(0, verifiedPrice + addonsTotal);
             computedFoodSubtotal += verifiedUnitPrice * qty;
             validatedItems.push({
                 foodItem: food._id,
@@ -159,7 +201,7 @@ class OrderService {
                 salePrice: activeSalePrice,
                 quantity: qty,
                 image: food.image || item.image || '',
-                selectedAddons: item.selectedAddons || [],
+                selectedAddons: sanitizedAddons,
                 selectedRemovals: item.selectedRemovals || [],
                 notes: item.notes || '',
             });
@@ -169,7 +211,14 @@ class OrderService {
         let finalDistKm = 0;
         const prepTimeInSeconds = 20 * 60;
         let totalTimeInSeconds = prepTimeInSeconds;
-        if (!isPickup && customerCoords) {
+        const preserveFees = Boolean(options?.preservePrecomputedFees);
+        if (preserveFees) {
+            data.deliveryFee = Math.max(0, Number(data.deliveryFee) || 0);
+            data.serviceFee = Math.max(0, Number(data.serviceFee) || 0);
+            data.smallOrderFee = Math.max(0, Number(data.smallOrderFee) || 0);
+            finalDistKm = Number(data.distanceKm) || 0;
+        }
+        else if (!isPickup && customerCoords) {
             // Calculate travel distance and duration
             const travelData = await maps_service_1.default.getDistanceAndTime([restCoords[0], restCoords[1]], [customerCoords[0], customerCoords[1]]);
             const haversineDistKm = this.calculateHaversineDistanceKm(restCoords[1], restCoords[0], customerCoords[1], customerCoords[0]);
@@ -241,14 +290,16 @@ class OrderService {
             data.deliveryFee = 0;
             data.distanceKm = 0;
         }
-        data.serviceFee = serviceFee;
-        // Small-order fee (basket below the country-configured threshold)
-        const smallOrderThreshold = Number(regional.smallOrderFeeThreshold) || 0;
-        const smallOrderFeeSetting = Number(regional.smallOrderFee) || 0;
-        const appliedSmallOrderFee = !isPickup && smallOrderThreshold > 0 && computedFoodSubtotal < smallOrderThreshold
-            ? smallOrderFeeSetting
-            : 0;
-        data.smallOrderFee = appliedSmallOrderFee;
+        if (!preserveFees) {
+            data.serviceFee = serviceFee;
+            // Small-order fee (basket below the country-configured threshold)
+            const smallOrderThreshold = Number(regional.smallOrderFeeThreshold) || 0;
+            const smallOrderFeeSetting = Number(regional.smallOrderFee) || 0;
+            const appliedSmallOrderFee = !isPickup && smallOrderThreshold > 0 && computedFoodSubtotal < smallOrderThreshold
+                ? smallOrderFeeSetting
+                : 0;
+            data.smallOrderFee = appliedSmallOrderFee;
+        }
         // Store the applicable tax snapshot for accounting and reporting
         {
             const cc = String(restaurant.countryCode || restaurant.address?.countryCode || '').toUpperCase() ||
@@ -313,6 +364,7 @@ class OrderService {
         // Promotional voucher — validated and applied server-side so the amount charged
         // always matches the amount shown at checkout.
         let voucherDiscount = 0;
+        let appliedPromoId = null;
         const promoCode = String(data.promoCode || '').trim().toUpperCase();
         if (promoCode) {
             const promo = await promo_model_1.default.findOne({ code: promoCode, isActive: true });
@@ -336,8 +388,11 @@ class OrderService {
             voucherDiscount = Math.round(Math.min(voucherDiscount, computedFoodSubtotal) * 100) / 100;
             data.discountAmount = voucherDiscount;
             data.promoCode = promoCode;
+            appliedPromoId = promo._id;
         }
-        const standardTotal = computedFoodSubtotal + (data.deliveryFee || 0) + (data.serviceFee || 0) + (data.smallOrderFee || 0) + (Number(data.tipAmount) || 0);
+        const safeTipAmount = Math.max(0, Number(data.tipAmount) || 0);
+        data.tipAmount = safeTipAmount;
+        const standardTotal = computedFoodSubtotal + (data.deliveryFee || 0) + (data.serviceFee || 0) + (data.smallOrderFee || 0) + safeTipAmount;
         // ============================================================
         // "Your First Bite is on Us" Campaign Engine
         // ============================================================
@@ -402,11 +457,14 @@ class OrderService {
                 data.paymentStatus = 'pending';
             }
         }
-        if (!data.currency) {
-            data.currency = restaurant?.baseCurrency || (restaurant?.countryCode === 'GB' ? 'GBP' : restaurant?.countryCode === 'IT' ? 'EUR' : 'NGN');
-        }
+        // Always set currency strictly from the restaurant's market (UK -> GBP, IT -> EUR, NG -> NGN)
+        data.currency = regional.currency;
         // Create the order
         const order = await order_model_1.default.create(data);
+        // Atomically increment promo usage count so single-use/capped promos cannot be reused infinitely
+        if (appliedPromoId) {
+            await promo_model_1.default.findByIdAndUpdate(appliedPromoId, { $inc: { usedCount: 1 } }).catch((err) => logger_1.default.warn(`Failed to increment promo usage count: ${err.message}`));
+        }
         const shortId = order._id.toString().slice(-6).toUpperCase();
         // For CASH orders, send notifications and receipts immediately.
         // For CARD / online payment orders, notifications and receipts are deferred until payment verification in payment.service.ts.
@@ -723,11 +781,10 @@ class OrderService {
                     type: 'ORDER_UPDATE',
                 }, userNotification_model_1.NotificationType.ORDER_UPDATE);
             }
-            // Emit Real-time Socket Event to Rider
+            // Emit Real-time Socket Event to Rider (NEVER leak customer deliveryPin to courier)
             (0, io_1.emitToUser)(riderId, constants_1.SOCKET_EVENTS.ORDER_STATUS_UPDATE, {
                 orderId: order._id.toString(),
                 status,
-                deliveryPin: order.deliveryPin,
             });
         }
         // Operational Policy Settlement Triggers
@@ -1582,6 +1639,9 @@ class OrderService {
         const originalOrder = await order_model_1.default.findById(orderId);
         if (!originalOrder)
             throw new appError_1.default('Original order not found', 404);
+        if (originalOrder.customer.toString() !== customerId.toString()) {
+            throw new appError_1.default('You are not authorized to reorder this order', 403);
+        }
         // Create a new order object with same items and restaurant
         const newOrderData = {
             customer: customerId,
@@ -2007,7 +2067,7 @@ class OrderService {
                 orderType: orderType || 'delivery',
                 promoCode: i === 0 ? promoCode : undefined,
             };
-            const created = await this.placeOrder(orderData);
+            const created = await this.placeOrder(orderData, { preservePrecomputedFees: true });
             createdOrders.push(created);
         }
         const totalCharged = createdOrders.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
@@ -2089,6 +2149,25 @@ class OrderService {
                 throw new appError_1.default('Photo evidence is required when reporting damaged, incorrect, or food quality issues.', 400);
             }
         }
+        // 4b. Verify order was actually paid via non-cash gateway before issuing refunds
+        const isPaidNonCash = order.paymentStatus === 'completed' &&
+            String(order.paymentMethod || '').toLowerCase() !== 'cash' &&
+            !order.isFirstBiteFreeOrder;
+        // Track already-refunded item IDs across previous issue reports to prevent repeat refund exploits
+        const alreadyRefundedItemKeys = new Set();
+        for (const prevIssue of (order.issuesReported || [])) {
+            if (prevIssue?.refundStatus === 'rejected')
+                continue;
+            for (const prevItem of prevIssue?.affectedItems || []) {
+                const key = prevItem.foodItem?._id
+                    ? prevItem.foodItem._id.toString()
+                    : prevItem.foodItem
+                        ? prevItem.foodItem.toString()
+                        : '';
+                if (key)
+                    alreadyRefundedItemKeys.add(key);
+            }
+        }
         // 5. Match affected items and calculate refund claim amount
         const selectedItemIds = data.itemIds || [];
         const matchedItems = [];
@@ -2100,6 +2179,9 @@ class OrderService {
                     : ordItem.foodItem ? ordItem.foodItem.toString() : '';
                 const orderItemId = ordItem._id ? ordItem._id.toString() : '';
                 if (selectedItemIds.includes(foodIdStr) || selectedItemIds.includes(orderItemId)) {
+                    if (foodIdStr && alreadyRefundedItemKeys.has(foodIdStr)) {
+                        throw new appError_1.default(`An issue refund has already been claimed for "${ordItem.name}".`, 400);
+                    }
                     const itemTotal = (ordItem.price || 0) * (ordItem.quantity || 1);
                     calculatedRefund += itemTotal;
                     matchedItems.push({
@@ -2111,39 +2193,38 @@ class OrderService {
                 }
             }
         }
-        // Cap refund at order total amount
-        calculatedRefund = Math.min(calculatedRefund, order.totalAmount);
+        // Cap cumulative refund strictly at remaining refundable order balance
+        const remainingRefundable = Math.max(0, (order.totalAmount || 0) - (order.refundAmount || 0));
+        calculatedRefund = isPaidNonCash ? Math.min(calculatedRefund, remainingRefundable) : 0;
         const issueRecord = {
             reason: data.reason,
             affectedItems: matchedItems,
             photoEvidence,
-            notes: data.notes || data.customReason || '',
+            details: data.notes || data.customReason || '',
             refundAmount: calculatedRefund,
-            status: 'approved',
-            reportedAt: new Date(),
+            refundStatus: (calculatedRefund > 0 ? 'processed' : 'pending'),
+            createdAt: new Date(),
         };
         if (!order.issuesReported) {
             order.issuesReported = [];
         }
         order.issuesReported.push(issueRecord);
-        // Process gateway refund directly to original payment method (Stripe / Paystack)
+        // Process gateway refund directly to original payment method (Stripe / Bachs / Monnify)
         if (calculatedRefund > 0) {
             await payment_service_1.default.processGatewayRefund(order, calculatedRefund, `Customer partial refund for ${data.reason.replace('_', ' ')}: #${order._id.toString().slice(-6).toUpperCase()}`);
             order.refundAmount = (order.refundAmount || 0) + calculatedRefund;
         }
         await order.save();
         const shortId = order._id.toString().substring(0, 6).toUpperCase();
-        const orderCurrencyUpper = String(order.currency || '').toUpperCase();
-        const isNigeria = orderCurrencyUpper === 'NGN' ||
-            order.isNigeria === true ||
-            order.restaurant?.isNigeria === true ||
-            order.restaurant?.country === 'Nigeria' ||
-            order.customer?.isNigeria === true ||
-            order.customer?.country === 'Nigeria' ||
-            (order.deliveryAddress && /nigeria|lagos|abuja|ibadan|kano|port harcourt|enugu/i.test(String(order.deliveryAddress.state || '') + ' ' +
-                String(order.deliveryAddress.city || '') + ' ' +
-                String(order.deliveryAddress.street || '')));
-        const currencySymbol = isNigeria ? '₦' : orderCurrencyUpper === 'EUR' ? '€' : (orderCurrencyUpper === 'GBP' ? '£' : '₦');
+        const orderCurrencyUpper = String(order.currency || order.restaurant?.baseCurrency || '').toUpperCase();
+        const restCode = String(order.restaurant?.countryCode || order.restaurant?.address?.countryCode || '').toUpperCase();
+        const resolvedCurrency = orderCurrencyUpper === 'EUR' || restCode === 'IT' || order.restaurant?.isItaly
+            ? 'EUR'
+            : orderCurrencyUpper === 'GBP' || restCode === 'GB' || restCode === 'UK' || order.restaurant?.isUk
+                ? 'GBP'
+                : 'NGN';
+        const isNigeria = resolvedCurrency === 'NGN';
+        const currencySymbol = resolvedCurrency === 'EUR' ? '€' : resolvedCurrency === 'GBP' ? '£' : '₦';
         const formattedRefund = isNigeria ? Math.round(calculatedRefund).toLocaleString() : calculatedRefund.toFixed(2);
         // Notify customer
         if (customerId) {

@@ -44,6 +44,7 @@ const user_model_1 = __importStar(require("../models/user.model"));
 const order_model_1 = __importStar(require("../models/order.model"));
 const io_1 = require("../io");
 const constants_1 = require("../types/constants");
+const locationResolver_1 = require("../utils/locationResolver");
 class LocationController {
     constructor() {
         /**
@@ -84,10 +85,18 @@ class LocationController {
             catch (err) {
                 // Ignore Google error
             }
-            // 2. Fallback to OpenStreetMap Nominatim Search API for Nigeria
+            const reqLoc = (0, locationResolver_1.resolveRequestLocation)(req);
+            const nomCountryParam = reqLoc.countryCode === 'IT'
+                ? '&countrycodes=it'
+                : reqLoc.countryCode === 'GB' || reqLoc.countryCode === 'UK'
+                    ? '&countrycodes=gb'
+                    : reqLoc.countryCode === 'NG'
+                        ? '&countrycodes=ng'
+                        : '&countrycodes=ng,gb,it';
+            // 2. Fallback to OpenStreetMap Nominatim Search API scoped to client's region
             if (predictions.length === 0) {
                 try {
-                    const nomRes = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&countrycodes=ng&format=jsonv2&limit=8`, {
+                    const nomRes = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}${nomCountryParam}&format=jsonv2&limit=8`, {
                         headers: {
                             'User-Agent': 'GoEatApp/1.0 (support@goeatone.com)',
                             'Accept': 'application/json',
@@ -109,8 +118,8 @@ class LocationController {
                     // Ignore fallback error
                 }
             }
-            // 3. Fallback to local nigeriaLocations library matching states & LGAs
-            if (predictions.length === 0) {
+            // 3. Fallback to local nigeriaLocations library ONLY when searching Nigeria or unspecified
+            if (predictions.length === 0 && (!reqLoc.countryCode || reqLoc.countryCode === 'NG')) {
                 const localMatches = (0, nigeriaLocations_1.searchNigeriaLocations)(query);
                 predictions = localMatches.map(description => ({
                     description,
@@ -140,8 +149,8 @@ class LocationController {
                 throw new appError_1.default('Invalid coordinates format', 400);
             }
             let address = '';
-            let country = 'Nigeria';
-            let countryCode = 'NG';
+            let country = '';
+            let countryCode = '';
             let resolvedCity = '';
             // 1. Try Google Maps Reverse Geocoding
             try {
@@ -167,8 +176,8 @@ class LocationController {
                             else if (countryComp.short_name === 'GB' ||
                                 countryComp.short_name === 'UK' ||
                                 countryComp.long_name?.includes('United Kingdom')) {
-                                country = 'UK';
-                                countryCode = 'UK';
+                                country = 'United Kingdom';
+                                countryCode = 'GB';
                             }
                             else if (countryComp.short_name === 'NG' || countryComp.long_name === 'Nigeria') {
                                 country = 'Nigeria';
@@ -218,8 +227,8 @@ class LocationController {
                                     countryCode = 'IT';
                                 }
                                 else if (bdcCountry.includes('united kingdom') || bdcData.countryCode === 'GB' || bdcData.countryCode === 'UK') {
-                                    country = 'UK';
-                                    countryCode = 'UK';
+                                    country = 'United Kingdom';
+                                    countryCode = 'GB';
                                 }
                                 else if (bdcCountry.includes('nigeria') || bdcData.countryCode === 'NG') {
                                     country = 'Nigeria';
@@ -263,8 +272,8 @@ class LocationController {
                                 countryCode = 'IT';
                             }
                             else if (nomCode === 'gb' || nomCode === 'uk' || nomCountry.includes('united kingdom')) {
-                                country = 'UK';
-                                countryCode = 'UK';
+                                country = 'United Kingdom';
+                                countryCode = 'GB';
                             }
                             else if (nomCode === 'ng' || nomCountry.includes('nigeria')) {
                                 country = 'Nigeria';
@@ -281,28 +290,25 @@ class LocationController {
                     // Fallback
                 }
             }
-            // 4. Coordinate bounding box fallback if country not resolved by API
-            if (country === 'Nigeria' && countryCode === 'NG' && address) {
-                const lowerAddr = address.toLowerCase();
-                if (lowerAddr.includes('italy') || lowerAddr.includes('italia')) {
-                    country = 'Italy';
-                    countryCode = 'IT';
+            // 4. Coordinate bounding box & address text fallback — runs ALWAYS if country is unresolved
+            // (never defaults Italian/UK coordinates to Nigeria when reverse geocoders fail)
+            if (!country || !countryCode) {
+                const fromCoords = (0, locationResolver_1.inferCountryFromCoordinates)(lat, lng);
+                if (fromCoords) {
+                    country = fromCoords.countryCode === 'GB' ? 'United Kingdom' : fromCoords.country;
+                    countryCode = fromCoords.countryCode;
                 }
-                else if (lowerAddr.includes('united kingdom') ||
-                    lowerAddr.includes('uk') ||
-                    lowerAddr.includes('england') ||
-                    lowerAddr.includes('london')) {
-                    country = 'UK';
-                    countryCode = 'UK';
+                else if (address) {
+                    const fromAddr = (0, locationResolver_1.normalizeCountryPair)(address, '');
+                    if (fromAddr) {
+                        country = fromAddr.countryCode === 'GB' ? 'United Kingdom' : fromAddr.country;
+                        countryCode = fromAddr.countryCode;
+                    }
                 }
-                else if (lat >= 36.0 && lat <= 47.5 && lng >= 6.5 && lng <= 18.5) {
-                    country = 'Italy';
-                    countryCode = 'IT';
-                }
-                else if (lat >= 49.5 && lat <= 61.0 && lng >= -8.5 && lng <= 2.0) {
-                    country = 'UK';
-                    countryCode = 'UK';
-                }
+            }
+            if (!country) {
+                country = 'Nigeria';
+                countryCode = 'NG';
             }
             // 5. Intelligent Named City Fallback (NEVER display raw coordinates or "Precise Location (lat, lng)")
             if (!address || address.toLowerCase() === 'nigeria') {
@@ -327,12 +333,12 @@ class LocationController {
                     { name: 'Asaba', state: 'Delta', lat: 6.2059, lng: 6.6959 },
                     { name: 'Uyo', state: 'Akwa Ibom', lat: 5.0377, lng: 7.9128 },
                 ];
-                if (country === 'Italy') {
+                if (country === 'Italy' || countryCode === 'IT') {
                     address = 'Rome, Italy';
                     resolvedCity = 'Rome';
                 }
-                else if (country === 'UK') {
-                    address = 'London, UK';
+                else if (country === 'UK' || country === 'United Kingdom' || countryCode === 'GB' || countryCode === 'UK') {
+                    address = 'London, United Kingdom';
                     resolvedCity = 'London';
                 }
                 else {
@@ -353,9 +359,10 @@ class LocationController {
             if (!resolvedCity) {
                 resolvedCity = address.split(',')[0].trim();
             }
-            const isNigeria = country === 'Nigeria';
-            const isItaly = country === 'Italy';
-            const isUk = country === 'UK';
+            const isNigeria = countryCode === 'NG';
+            const isItaly = countryCode === 'IT';
+            const isUk = countryCode === 'GB' || countryCode === 'UK';
+            const { currency, currencySymbol } = (0, locationResolver_1.resolveCurrencyFromLocation)(country, countryCode);
             res.status(200).json({
                 status: 'success',
                 data: {
@@ -364,6 +371,8 @@ class LocationController {
                     coords: { latitude: lat, longitude: lng },
                     country,
                     countryCode,
+                    currency,
+                    currencySymbol,
                     isNigeria,
                     isItaly,
                     isUk,
@@ -435,12 +444,15 @@ class LocationController {
             const isNigeria = targetRoute === 'ng';
             const isItaly = targetRoute === 'it';
             const isUk = targetRoute === 'uk';
+            const { currency, currencySymbol } = (0, locationResolver_1.resolveCurrencyFromLocation)(country, countryCode);
             res.status(200).json({
                 status: 'success',
                 data: {
                     ip: clientIp,
                     country,
                     countryCode,
+                    currency,
+                    currencySymbol,
                     targetRoute,
                     isNigeria,
                     isItaly,
@@ -455,7 +467,7 @@ class LocationController {
             if (!req.user) {
                 throw new appError_1.default('You are not logged in! Please log in to get access.', 401);
             }
-            const { coordinates, heading, speed } = req.body;
+            const { coordinates, heading, speed, country: bodyCountry, countryCode: bodyCountryCode } = req.body;
             if (!coordinates || !Array.isArray(coordinates) || coordinates.length < 2) {
                 throw new appError_1.default('Valid [longitude, latitude] coordinates are required', 400);
             }
@@ -463,13 +475,24 @@ class LocationController {
             if (isNaN(lng) || isNaN(lat)) {
                 throw new appError_1.default('Invalid coordinates format', 400);
             }
-            await user_model_1.default.findByIdAndUpdate(req.user._id, {
+            // Keep user's country & currency flags synchronized when they travel across regions (e.g. UK -> Italy)
+            const detectedCountry = (0, locationResolver_1.normalizeCountryPair)(bodyCountry, bodyCountryCode) ||
+                (0, locationResolver_1.inferCountryFromCoordinates)(lat, lng);
+            const userUpdate = {
                 location: {
                     type: 'Point',
                     coordinates: [lng, lat],
                 },
                 isOnline: true,
-            });
+            };
+            if (detectedCountry) {
+                userUpdate.country = detectedCountry.countryCode === 'GB' ? 'United Kingdom' : detectedCountry.country;
+                userUpdate.countryCode = detectedCountry.countryCode;
+                userUpdate.isItaly = detectedCountry.countryCode === 'IT';
+                userUpdate.isUk = detectedCountry.countryCode === 'GB';
+                userUpdate.isNigeria = detectedCountry.countryCode === 'NG';
+            }
+            await user_model_1.default.findByIdAndUpdate(req.user._id, userUpdate);
             // If courier has active delivery orders, stream live location update to customer
             if (req.user.role === user_model_1.UserRole.RIDER) {
                 try {

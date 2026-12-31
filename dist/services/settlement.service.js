@@ -47,9 +47,36 @@ const logger_1 = __importDefault(require("../utils/logger"));
 const payment_service_1 = __importDefault(require("./payment.service"));
 const subscription_service_1 = require("./subscription.service");
 class SettlementService {
+    resolveOrderCurrencyMeta(order) {
+        const orderCurrencyUpper = String(order.currency || '').trim().toUpperCase();
+        if (orderCurrencyUpper === 'EUR')
+            return { currency: 'EUR', symbol: '€', isNigeria: false };
+        if (orderCurrencyUpper === 'GBP')
+            return { currency: 'GBP', symbol: '£', isNigeria: false };
+        if (orderCurrencyUpper === 'USD')
+            return { currency: 'USD', symbol: '$', isNigeria: false };
+        if (orderCurrencyUpper === 'NGN')
+            return { currency: 'NGN', symbol: '₦', isNigeria: true };
+        const rest = order.restaurant;
+        const restBase = String(rest?.baseCurrency || '').trim().toUpperCase();
+        if (restBase === 'EUR')
+            return { currency: 'EUR', symbol: '€', isNigeria: false };
+        if (restBase === 'GBP')
+            return { currency: 'GBP', symbol: '£', isNigeria: false };
+        if (restBase === 'USD')
+            return { currency: 'USD', symbol: '$', isNigeria: false };
+        if (restBase === 'NGN')
+            return { currency: 'NGN', symbol: '₦', isNigeria: true };
+        const restCode = String(rest?.countryCode || rest?.address?.countryCode || '').trim().toUpperCase();
+        if (restCode === 'IT' || rest?.isItaly)
+            return { currency: 'EUR', symbol: '€', isNigeria: false };
+        if (restCode === 'GB' || restCode === 'UK' || rest?.isUk)
+            return { currency: 'GBP', symbol: '£', isNigeria: false };
+        return { currency: 'NGN', symbol: '₦', isNigeria: true };
+    }
     /**
      * Calculate Outlet Net Settlement
-     * Net Settlement = Gross Order Value - (Gross Order Value * Commission Rate [15%])
+     * Net Settlement = Gross Order Value - (Gross Order Value * Admin-Configured Commission Rate)
      */
     calculateOutletSettlement(order) {
         // For First Bite Free orders, the platform subsidizes the food cost, so gross food value is preserved
@@ -57,8 +84,8 @@ class SettlementService {
         const grossAmount = (order.isFirstBiteFreeOrder && foodSubtotal > 0)
             ? foodSubtotal
             : (order.grossAmount && order.grossAmount > 0 ? order.grossAmount : (order.totalAmount || 0));
-        // When subsidized under first bite free order campaign, platform gives restaurant 100% of food value (0% commission deduction)
-        const commissionRate = order.isFirstBiteFreeOrder ? 0 : (order.commissionRate ?? 0.15); // Default 15%
+        // Default commission is 0 unless explicitly configured by admin via subscription/platform settings
+        const commissionRate = order.isFirstBiteFreeOrder ? 0 : (order.commissionRate ?? 0);
         const commissionAmount = Math.round(grossAmount * commissionRate * 100) / 100;
         const outletNetSettlement = Math.max(0, Math.round((grossAmount - commissionAmount) * 100) / 100);
         const courierEarnings = (order.courierEarnings && order.courierEarnings > 0)
@@ -159,8 +186,9 @@ class SettlementService {
                 wallet.availableBalance += breakdown.outletNetSettlement;
                 await wallet.save();
                 // Create transaction records
+                const currencyMeta = this.resolveOrderCurrencyMeta(order);
                 const txDesc = order.isFirstBiteFreeOrder
-                    ? `Net settlement for completed order #${shortId} (Platform Subsidized "First Bite" Free Order: ₦${breakdown.outletNetSettlement})`
+                    ? `Net settlement for completed order #${shortId} (Platform Subsidized "First Bite" Free Order: ${currencyMeta.symbol}${breakdown.outletNetSettlement})`
                     : `Net settlement for completed order #${shortId} (Gross: ${breakdown.grossAmount}, Commission ${Math.round(breakdown.commissionRate * 100)}%: -${breakdown.commissionAmount})`;
                 await transaction_model_1.default.create({
                     wallet: wallet._id,
@@ -223,7 +251,8 @@ class SettlementService {
                         orderId: order._id.toString(),
                     });
                     // Send in-app and push notification to courier
-                    await notification_service_1.default.sendNotification(riderId, 'Earnings Credited! 💰', `₦${earnings.toLocaleString()} has been credited to your Go-Eat wallet for delivering order #${shortId}.`, {
+                    const courierCurrency = this.resolveOrderCurrencyMeta(order);
+                    await notification_service_1.default.sendNotification(riderId, 'Earnings Credited! 💰', `${courierCurrency.symbol}${earnings.toLocaleString()} has been credited to your Go-Eat wallet for delivering order #${shortId}.`, {
                         orderId: order._id.toString(),
                         type: 'WALLET_CREDIT',
                         amount: earnings,
@@ -342,40 +371,65 @@ class SettlementService {
                 await riderWallet.save();
             }
         }
+        // Only refund orders that were actually paid via non-cash gateway and have not already been refunded
+        const isEligibleForRefund = order.paymentStatus === 'completed' &&
+            String(order.paymentMethod || '').toLowerCase() !== 'cash' &&
+            !order.isFirstBiteFreeOrder &&
+            refundAmount > 0;
+        if (!isEligibleForRefund) {
+            refundAmount = 0;
+        }
         order.refundAmount = refundAmount;
-        // Credit Customer In-App Wallet for immediate refund access
-        if (refundAmount > 0 && order.customer) {
-            try {
-                const customerId = order.customer?._id
-                    ? order.customer._id.toString()
-                    : order.customer?.toString?.() || String(order.customer);
-                let customerWallet = await wallet_model_1.default.findOne({ user: customerId });
-                if (!customerWallet) {
-                    customerWallet = await wallet_model_1.default.create({ user: customerId });
+        // Issue SINGLE refund (never both gateway AND wallet):
+        // 1. Prefer direct payment gateway refund back to original card/bank.
+        // 2. Fall back to in-app wallet credit ONLY if gateway refund is unavailable/fails.
+        if (isEligibleForRefund && order.customer) {
+            const existingRefundTx = await transaction_model_1.default.findOne({
+                reference: order._id.toString(),
+                type: transaction_model_1.TransactionType.REFUND,
+            });
+            if (!existingRefundTx) {
+                let refundedViaGateway = false;
+                const hasGatewayRef = Boolean(order.paymentResult?.id || order.paymentReference);
+                if (hasGatewayRef) {
+                    try {
+                        await payment_service_1.default.processGatewayRefund(order, refundAmount, reason || 'Order cancelled');
+                        refundedViaGateway = true;
+                        order.paymentStatus = 'refunded';
+                        logger_1.default.info(`✅ Processed gateway refund of ${order.currency || 'NGN'} ${refundAmount} for order ${order._id}`);
+                    }
+                    catch (gwErr) {
+                        logger_1.default.error('❌ Payment gateway refund failed, falling back to in-app wallet refund:', gwErr.message);
+                    }
                 }
-                customerWallet.balance += refundAmount;
-                customerWallet.availableBalance += refundAmount;
-                await customerWallet.save();
-                await transaction_model_1.default.create({
-                    wallet: customerWallet._id,
-                    amount: refundAmount,
-                    type: transaction_model_1.TransactionType.REFUND,
-                    status: transaction_model_1.TransactionStatus.COMPLETED,
-                    description: `Refund for cancelled order #${order._id.toString().substring(0, 6).toUpperCase()}${reason ? `: ${reason}` : ''}`,
-                    reference: order._id.toString(),
-                });
-                order.paymentStatus = 'refunded';
-                logger_1.default.info(`✅ Processed full refund of NGN ${refundAmount} to customer ${customerId} for order ${order._id}`);
-            }
-            catch (refundErr) {
-                logger_1.default.error('❌ Error crediting customer wallet during cancellation refund:', refundErr);
-            }
-            // Also initiate direct gateway refund back to card/bank via Stripe / Paystack
-            try {
-                await payment_service_1.default.processGatewayRefund(order, refundAmount, reason || 'Order cancelled');
-            }
-            catch (gwErr) {
-                logger_1.default.error('❌ Error in payment gateway refund:', gwErr.message);
+                if (!refundedViaGateway) {
+                    try {
+                        const customerId = order.customer?._id
+                            ? order.customer._id.toString()
+                            : order.customer?.toString?.() || String(order.customer);
+                        const currencyMeta = this.resolveOrderCurrencyMeta(order);
+                        let customerWallet = await wallet_model_1.default.findOne({ user: customerId });
+                        if (!customerWallet) {
+                            customerWallet = await wallet_model_1.default.create({ user: customerId, currency: currencyMeta.currency });
+                        }
+                        customerWallet.balance += refundAmount;
+                        customerWallet.availableBalance += refundAmount;
+                        await customerWallet.save();
+                        await transaction_model_1.default.create({
+                            wallet: customerWallet._id,
+                            amount: refundAmount,
+                            type: transaction_model_1.TransactionType.REFUND,
+                            status: transaction_model_1.TransactionStatus.COMPLETED,
+                            description: `Refund for cancelled order #${order._id.toString().substring(0, 6).toUpperCase()}${reason ? `: ${reason}` : ''}`,
+                            reference: order._id.toString(),
+                        });
+                        order.paymentStatus = 'refunded';
+                        logger_1.default.info(`✅ Processed wallet refund of ${currencyMeta.currency} ${refundAmount} to customer ${customerId} for order ${order._id}`);
+                    }
+                    catch (refundErr) {
+                        logger_1.default.error('❌ Error crediting customer wallet during cancellation refund:', refundErr);
+                    }
+                }
             }
         }
         await order.save();
@@ -388,18 +442,10 @@ class SettlementService {
         const status = order.status;
         const isPaid = order.paymentStatus === 'completed';
         const total = order.totalAmount || 0;
-        const orderCurrencyUpper = String(order.currency || '').toUpperCase();
-        const isNigeria = orderCurrencyUpper === 'NGN' ||
-            order.isNigeria === true ||
-            order.restaurant?.isNigeria === true ||
-            order.restaurant?.country === 'Nigeria' ||
-            order.customer?.isNigeria === true ||
-            order.customer?.country === 'Nigeria' ||
-            (order.deliveryAddress && /nigeria|lagos|abuja|ibadan|kano|port harcourt|enugu/i.test(String(order.deliveryAddress.state || '') + ' ' +
-                String(order.deliveryAddress.city || '') + ' ' +
-                String(order.deliveryAddress.street || '')));
-        const currencySymbol = isNigeria ? '₦' : orderCurrencyUpper === 'EUR' ? '€' : (orderCurrencyUpper === 'GBP' ? '£' : '₦');
-        const currency = isNigeria ? 'NGN' : orderCurrencyUpper === 'EUR' ? 'EUR' : (order.currency || (orderCurrencyUpper === 'GBP' ? 'GBP' : 'NGN'));
+        const currencyMeta = this.resolveOrderCurrencyMeta(order);
+        const isNigeria = currencyMeta.isNigeria;
+        const currencySymbol = currencyMeta.symbol;
+        const currency = currencyMeta.currency;
         const formatAmount = (amt) => {
             return isNigeria ? Math.round(amt).toLocaleString() : amt.toFixed(2);
         };

@@ -175,7 +175,7 @@ router.use(protect);
  *       401:
  *         description: Unauthorized.
  */
-router.post('/reset-first-bite', orderController.resetFirstBite);
+router.post('/reset-first-bite', restrictTo(UserRole.ADMIN), orderController.resetFirstBite);
 
 // Customer routes
 /**

@@ -213,7 +213,7 @@ const orderSchema = new Schema<IOrder>(
     },
     commissionRate: {
       type: Number,
-      default: 0.15, // Default 15% platform commission
+      default: 0, // Admin-controlled platform commission (0 until configured)
     },
     commissionAmount: {
       type: Number,

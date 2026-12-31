@@ -64,6 +64,15 @@ export interface IFoodItem extends Document {
   removals?: Array<{ name: string; price?: number }>;
   isChefSpecial?: boolean;
   chefMealType?: string;
+  rating?: number;
+  numReviews?: number;
+  ratingBreakdown?: {
+    1: number;
+    2: number;
+    3: number;
+    4: number;
+    5: number;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -241,6 +250,24 @@ const foodItemSchema = new Schema<IFoodItem>(
     chefMealType: {
       type: String,
       default: 'regular',
+    },
+    rating: {
+      type: Number,
+      default: 0,
+      min: 0,
+      max: 5,
+    },
+    numReviews: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    ratingBreakdown: {
+      1: { type: Number, default: 0 },
+      2: { type: Number, default: 0 },
+      3: { type: Number, default: 0 },
+      4: { type: Number, default: 0 },
+      5: { type: Number, default: 0 },
     },
   },
   {

@@ -190,12 +190,41 @@ export class SubscriptionController {
     }
   }
 
+  private static async assertRestaurantAccess(req: Request, restaurantId: string): Promise<any> {
+    const user = (req as any).user;
+    if (!user) return null;
+    const restaurant = await Restaurant.findById(restaurantId);
+    if (!restaurant) return null;
+
+    if (user.role === 'admin' || user.role === 'staff') {
+      return restaurant;
+    }
+
+    const ownerId = (restaurant.owner as any)?._id
+      ? (restaurant.owner as any)._id.toString()
+      : restaurant.owner?.toString();
+    const matchesOwner = ownerId === user._id.toString();
+    const matchesAssigned = user.restaurantId && user.restaurantId.toString() === restaurant._id.toString();
+    if (!matchesOwner && !matchesAssigned) {
+      return 'FORBIDDEN';
+    }
+    return restaurant;
+  }
+
   /**
    * Get the current active subscription and threshold usage for a restaurant
    */
   public static async getCurrentSubscription(req: Request, res: Response) {
     try {
       const restaurantId = Array.isArray(req.params.restaurantId) ? req.params.restaurantId[0] : req.params.restaurantId;
+      const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+      if (access === 'FORBIDDEN') {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view this subscription' });
+      }
+      if (!access) {
+        return res.status(404).json({ success: false, message: 'Restaurant not found' });
+      }
+
       const sub = await SubscriptionService.getOrCreateSubscription(restaurantId);
       const remainingAllowance = Math.max(0, sub.foodSalesThreshold - sub.currentCycleFoodSales);
 
@@ -295,7 +324,14 @@ export class SubscriptionController {
 
       let restaurant: any = null;
       if (restaurantId && mongoose.Types.ObjectId.isValid(restaurantId)) {
-        restaurant = await Restaurant.findById(restaurantId);
+        const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+        if (access === 'FORBIDDEN') {
+          return res.status(403).json({
+            success: false,
+            message: 'You do not have permission to manage subscriptions for this restaurant',
+          });
+        }
+        restaurant = access;
       }
 
       // If restaurant not found by provided ID, try finding by owner
@@ -519,12 +555,31 @@ export class SubscriptionController {
       }
 
       let isSuccess = false;
+      let verifiedMetadata: any = null;
       if (String(provider).toLowerCase() === 'stripe') {
         const verification = await stripeModule.verifyPayment(String(reference));
         isSuccess = verification.status === 'success' || verification.status === 'paid';
+        verifiedMetadata = verification.metadata;
       } else {
         const verification = await bachsModule.verifyPayment(String(reference));
         isSuccess = verification.status === 'success';
+        verifiedMetadata = verification.metadata;
+      }
+
+      // Ensure verified payment metadata matches the requested restaurantId and planTier
+      if (isSuccess && verifiedMetadata) {
+        if (
+          verifiedMetadata.restaurantId &&
+          String(verifiedMetadata.restaurantId) !== String(restaurantId)
+        ) {
+          isSuccess = false;
+        }
+        if (
+          verifiedMetadata.planTier &&
+          String(verifiedMetadata.planTier).toLowerCase() !== String(planTier).toLowerCase()
+        ) {
+          isSuccess = false;
+        }
       }
 
       if (isSuccess) {
@@ -657,7 +712,14 @@ export class SubscriptionController {
       let restaurant = null;
 
       if (restaurantId) {
-        restaurant = await Restaurant.findById(restaurantId).populate('owner');
+        const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+        if (access === 'FORBIDDEN') {
+          return res.status(403).json({
+            success: false,
+            message: 'You do not have permission to configure Direct Debit for this restaurant.',
+          });
+        }
+        restaurant = access ? await Restaurant.findById(restaurantId).populate('owner') : null;
       } else if (user) {
         restaurant = await Restaurant.findOne({ owner: user._id });
         if (restaurant) {

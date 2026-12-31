@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { CatalogImportController } from '../controllers/catalogImport.controller';
-import { protect } from '../middleware/auth.middleware';
+import { protect, restrictTo } from '../middleware/auth.middleware';
+import { UserRole } from '../models/user.model';
 
 const router = Router();
 
@@ -41,6 +42,6 @@ const router = Router();
  *       500:
  *         description: Internal server error
  */
-router.post('/:restaurantId/import', protect, CatalogImportController.importCatalog);
+router.post('/:restaurantId/import', protect, restrictTo(UserRole.VENDOR, UserRole.ADMIN), CatalogImportController.importCatalog);
 
 export default router;

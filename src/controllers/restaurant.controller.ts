@@ -131,9 +131,13 @@ class RestaurantController {
     }
 
     const restaurant = await restaurantService.createRestaurant({
-      ...req.body,
+      ...validatedData.data,
       owner: req.user._id, // Assuming req.user is populated by auth middleware
-    });
+      status: RestaurantStatus.PENDING,
+      isVerified: false,
+      isFoundingPartner: false,
+      subscriptionPlan: 'payg',
+    } as any);
 
     res.status(201).json({
       status: 'success',

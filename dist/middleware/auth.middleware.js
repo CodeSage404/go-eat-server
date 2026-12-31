@@ -139,12 +139,14 @@ const checkPermission = (...permissions) => {
         if (req.user.role === user_model_1.UserRole.ADMIN && (!req.user.customRole || req.user.customRole === 'super-admin')) {
             return next();
         }
+        // Empty permission list restricts the route to Super Admin only (handled above)
+        if (permissions.length === 0) {
+            return next(new appError_1.default('Super Admin privileges are required to perform this action', 403));
+        }
         // Check permissions defined for customRole
         if (req.user.customRole) {
             const rolePerm = await role_model_1.default.findOne({ roleName: req.user.customRole.toLowerCase() });
             if (rolePerm) {
-                if (permissions.length === 0)
-                    return next();
                 const hasAny = permissions.some(p => rolePerm.permissions.includes(p));
                 if (hasAny)
                     return next();

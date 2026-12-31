@@ -114,7 +114,7 @@ class UserController {
    */
   public updateProfile = catchAsync(async (req: Request, res: Response) => {
     // Filter out unwanted fields that shouldn't be manually updated here
-    const { name, email, phoneNumber, phone, profileImage, vehicleType, vehicleNumber, vehicleSpecs } = req.body;
+    const { name, email, phoneNumber, phone, profileImage, vehicleType, vehicleNumber, vehicleSpecs, country, countryCode } = req.body;
     const incomingPhone = phoneNumber !== undefined ? phoneNumber : phone;
     const updateData: any = {};
     if (name) updateData.name = name;
@@ -123,6 +123,28 @@ class UserController {
     if (profileImage) updateData.profileImage = profileImage;
     if (vehicleType) updateData.vehicleType = vehicleType;
     if (vehicleNumber !== undefined) updateData.vehicleNumber = vehicleNumber;
+    if (country !== undefined || countryCode !== undefined) {
+      const cUpper = String(countryCode || country || '').trim().toUpperCase();
+      if (cUpper === 'IT' || cUpper === 'ITALY' || cUpper === 'ITALIA') {
+        updateData.country = 'Italy';
+        updateData.countryCode = 'IT';
+        updateData.isItaly = true;
+        updateData.isUk = false;
+        updateData.isNigeria = false;
+      } else if (cUpper === 'GB' || cUpper === 'UK' || cUpper === 'UNITED KINGDOM') {
+        updateData.country = 'United Kingdom';
+        updateData.countryCode = 'GB';
+        updateData.isItaly = false;
+        updateData.isUk = true;
+        updateData.isNigeria = false;
+      } else if (cUpper === 'NG' || cUpper === 'NIGERIA') {
+        updateData.country = 'Nigeria';
+        updateData.countryCode = 'NG';
+        updateData.isItaly = false;
+        updateData.isUk = false;
+        updateData.isNigeria = true;
+      }
+    }
     if (vehicleSpecs !== undefined && typeof vehicleSpecs === 'object') {
       if (vehicleSpecs.topSpeed !== undefined) updateData['vehicleSpecs.topSpeed'] = vehicleSpecs.topSpeed;
       if (vehicleSpecs.deliveryRange !== undefined) updateData['vehicleSpecs.deliveryRange'] = vehicleSpecs.deliveryRange;

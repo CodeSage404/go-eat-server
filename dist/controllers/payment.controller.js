@@ -47,6 +47,7 @@ const setting_model_1 = __importDefault(require("../models/setting.model"));
 const paystack_module_1 = __importDefault(require("../services/payments/paystack.module"));
 const stripe_module_1 = __importDefault(require("../services/payments/stripe.module"));
 const monnify_module_1 = __importDefault(require("../services/payments/monnify.module"));
+const bachs_module_1 = __importDefault(require("../services/payments/bachs.module"));
 const locationResolver_1 = require("../utils/locationResolver");
 const logger_1 = __importDefault(require("../utils/logger"));
 class PaymentController {
@@ -178,8 +179,23 @@ class PaymentController {
          * Webhook endpoint for Bachs.io
          */
         this.handleBachsWebhook = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const setting = await setting_model_1.default.findOne();
+            const webhookSecret = (setting?.bachsWebhookSecret || process.env.BACHS_WEBHOOK_SECRET || '').trim();
+            const signature = (req.headers['x-bachs-signature'] ||
+                req.headers['bachs-signature'] ||
+                req.headers['x-signature'] ||
+                '');
+            const rawBody = req.rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+            if (webhookSecret) {
+                if (!signature || !bachs_module_1.default.verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+                    throw new appError_1.default('Invalid Bachs webhook signature', 400);
+                }
+            }
+            else if (process.env.NODE_ENV === 'production') {
+                throw new appError_1.default('Bachs webhook secret is not configured', 500);
+            }
             const payload = req.body;
-            logger_1.default.info(`[Bachs Webhook] Received event payload`);
+            logger_1.default.info(`[Bachs Webhook] Received verified event payload`);
             await payment_service_1.default.processBachsWebhook(payload);
             res.status(200).json({ received: true });
         });
@@ -189,15 +205,17 @@ class PaymentController {
         this.handleStripeWebhook = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const signature = req.headers['stripe-signature'];
             const rawBody = req.rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
-            // Cryptographically verify Stripe Webhook Signature if secret configured
-            if (process.env.STRIPE_WEBHOOK_SECRET) {
-                if (!signature) {
-                    throw new appError_1.default('Missing Stripe signature header', 400);
-                }
-                const isValid = stripe_module_1.default.verifyWebhookSignature(rawBody, signature);
-                if (!isValid) {
-                    throw new appError_1.default('Invalid Stripe webhook signature', 400);
-                }
+            const setting = await setting_model_1.default.findOne();
+            const webhookSecret = (setting?.stripeWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+            if (!webhookSecret) {
+                throw new appError_1.default('Stripe webhook secret is not configured', 500);
+            }
+            if (!signature) {
+                throw new appError_1.default('Missing Stripe signature header', 400);
+            }
+            const isValid = stripe_module_1.default.verifyWebhookSignature(rawBody, signature, webhookSecret);
+            if (!isValid) {
+                throw new appError_1.default('Invalid Stripe webhook signature', 400);
             }
             const event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
             if (event?.type === 'checkout.session.completed') {
@@ -547,16 +565,20 @@ class PaymentController {
                         const targetIds = orderId.includes(',')
                             ? orderId.split(',').map((id) => id.trim()).filter((id) => mongoose_1.default.Types.ObjectId.isValid(id))
                             : [orderId].filter((id) => mongoose_1.default.Types.ObjectId.isValid(id));
-                        if (targetIds.length > 0) {
-                            await order_model_1.default.updateMany({ _id: { $in: targetIds }, status: { $in: [order_model_1.OrderStatus.PAYMENT_PENDING, order_model_1.OrderStatus.PENDING] } }, {
+                        if (targetIds.length > 0 && reference) {
+                            // Only cancel unpaid PAYMENT_PENDING orders (never paid or cash PENDING orders)
+                            await order_model_1.default.updateMany({
+                                _id: { $in: targetIds },
+                                status: order_model_1.OrderStatus.PAYMENT_PENDING,
+                                paymentStatus: { $ne: 'completed' },
+                            }, {
                                 status: order_model_1.OrderStatus.CANCELLED,
                                 paymentStatus: 'failed',
-                                cancellationReason: isCancelled
+                                cancelReason: isCancelled
                                     ? 'Payment cancelled by customer at payment gateway'
                                     : 'Payment transaction failed',
-                                cancelledAt: new Date(),
                             });
-                            logger_1.default.info(`Cancelled unpaid pending orders in DB upon gateway abort: ${targetIds.join(', ')}`);
+                            logger_1.default.info(`Cancelled unpaid PAYMENT_PENDING orders in DB upon gateway abort: ${targetIds.join(', ')}`);
                         }
                     }
                     catch (updateErr) {

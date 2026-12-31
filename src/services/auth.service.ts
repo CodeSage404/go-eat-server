@@ -246,6 +246,12 @@ class AuthService {
     role: UserRole = UserRole.CUSTOMER,
     providedName?: string
   ): Promise<{ user: IUser; token: string }> {
+    const allowedSocialRoles: UserRole[] = [UserRole.CUSTOMER, UserRole.VENDOR, UserRole.RIDER];
+    const safeRole: UserRole = allowedSocialRoles.includes(role) ? role : UserRole.CUSTOMER;
+    if (role && !allowedSocialRoles.includes(role)) {
+      throw new AppError('Social login is not permitted for privileged administrative roles', 403);
+    }
+
     let email: string;
     let socialId: string;
     let name: string;
@@ -253,32 +259,48 @@ class AuthService {
 
     if (type === 'google') {
       let payload: any = null;
-      try {
-        const validAudiences = [
-          process.env.GOOGLE_CLIENT_ID,
-          process.env.GOOGLE_IOS_CLIENT_ID,
-          '195791016618-46mo0kle1vi8pt34d8adc8n3s6n1poql.apps.googleusercontent.com',
-          '195791016618-jf7m1lp87m040tgcvl4da92qtn71ehgq.apps.googleusercontent.com',
-          '11578371068-gsti8o4ben9b531qllg4peqrjg9adtfa.apps.googleusercontent.com',
-        ].filter(Boolean) as string[];
+      const validAudiences = [
+        process.env.GOOGLE_CLIENT_ID,
+        process.env.GOOGLE_IOS_CLIENT_ID,
+        '195791016618-46mo0kle1vi8pt34d8adc8n3s6n1poql.apps.googleusercontent.com',
+        '195791016618-jf7m1lp87m040tgcvl4da92qtn71ehgq.apps.googleusercontent.com',
+        '11578371068-gsti8o4ben9b531qllg4peqrjg9adtfa.apps.googleusercontent.com',
+      ].filter(Boolean) as string[];
 
+      try {
         const ticket = await googleClient.verifyIdToken({
           idToken: token,
           audience: validAudiences,
         });
         payload = ticket.getPayload();
       } catch (tokenErr) {
-        logger.warn('Google verifyIdToken SDK check failed, trying tokeninfo endpoint:', (tokenErr as any)?.message);
+        logger.warn('Google verifyIdToken SDK check failed, trying tokeninfo endpoint with audience verification:', (tokenErr as any)?.message);
         try {
           const tokenInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`);
           if (tokenInfoRes.ok) {
-            payload = await tokenInfoRes.json();
+            const info: any = await tokenInfoRes.json();
+            const aud = info?.aud || info?.azp;
+            if (aud && validAudiences.includes(aud)) {
+              payload = info;
+            } else {
+              logger.warn(`Rejected Google tokeninfo with untrusted audience: ${aud}`);
+            }
           } else {
-            const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (userInfoRes.ok) {
-              payload = await userInfoRes.json();
+            // Verify OAuth access_token audience before accepting userinfo
+            const accessInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
+            if (accessInfoRes.ok) {
+              const accessInfo: any = await accessInfoRes.json();
+              const aud = accessInfo?.aud || accessInfo?.azp;
+              if (aud && validAudiences.includes(aud)) {
+                const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                if (userInfoRes.ok) {
+                  payload = await userInfoRes.json();
+                }
+              } else {
+                logger.warn(`Rejected Google access_token with untrusted audience: ${aud}`);
+              }
             }
           }
         } catch (fetchErr) {
@@ -311,7 +333,7 @@ class AuthService {
 
     if (user) {
       // 🔒 Role Enforcement on Social Login
-      if (role && user.role !== role) {
+      if (safeRole && user.role !== safeRole) {
         const portalName = user.role === UserRole.VENDOR
           ? 'GoEatOne Partner'
           : user.role === UserRole.RIDER
@@ -345,7 +367,8 @@ class AuthService {
       user = await User.create({
         email,
         name,
-        role,
+        role: safeRole,
+        status: safeRole === UserRole.CUSTOMER ? UserStatus.ACTIVE : UserStatus.PENDING,
         password: randomPassword,
         googleId: type === 'google' ? socialId : undefined,
         appleId: type === 'apple' ? socialId : undefined,

@@ -1712,6 +1712,7 @@ router.get('/settings', (0, auth_middleware_1.checkPermission)(), admin_controll
  *         description: Settings updated
  */
 router.patch('/settings', (0, auth_middleware_1.checkPermission)(), admin_controller_1.default.updateSettings);
+router.post('/settings/reset-fees', (0, auth_middleware_1.checkPermission)(), admin_controller_1.default.resetAllFees);
 const landingHeroPngUpload = (0, multer_1.default)({
     storage: multer_1.default.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 },

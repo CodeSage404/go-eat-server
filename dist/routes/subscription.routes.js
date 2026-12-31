@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const subscription_controller_1 = require("../controllers/subscription.controller");
 const auth_middleware_1 = require("../middleware/auth.middleware");
+const user_model_1 = require("../models/user.model");
 const router = (0, express_1.Router)();
 /**
  * @openapi
@@ -56,7 +57,7 @@ const router = (0, express_1.Router)();
  *       500:
  *         description: Internal server error
  */
-router.get('/admin/all', auth_middleware_1.protect, subscription_controller_1.SubscriptionController.getAllSubscriptionsAdmin);
+router.get('/admin/all', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), subscription_controller_1.SubscriptionController.getAllSubscriptionsAdmin);
 /**
  * @openapi
  * /api/v1/subscriptions/admin/{id}/cancel:
@@ -82,7 +83,7 @@ router.get('/admin/all', auth_middleware_1.protect, subscription_controller_1.Su
  *       500:
  *         description: Internal server error
  */
-router.patch('/admin/:id/cancel', auth_middleware_1.protect, subscription_controller_1.SubscriptionController.cancelSubscriptionAdmin);
+router.patch('/admin/:id/cancel', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), subscription_controller_1.SubscriptionController.cancelSubscriptionAdmin);
 /**
  * @openapi
  * /api/v1/subscriptions/plans:
@@ -172,7 +173,7 @@ router.get('/:restaurantId/current', auth_middleware_1.protect, subscription_con
  *       500:
  *         description: Internal server error
  */
-router.post('/:restaurantId/update', auth_middleware_1.protect, subscription_controller_1.SubscriptionController.updateSubscription);
+router.post('/:restaurantId/update', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), subscription_controller_1.SubscriptionController.updateSubscription);
 /**
  * @openapi
  * /api/v1/subscriptions/subscribe:
@@ -351,7 +352,7 @@ router.post('/bacs-mandate', auth_middleware_1.protect, subscription_controller_
  *       500:
  *         description: Internal server error
  */
-router.get('/admin/bacs-mandates', auth_middleware_1.protect, subscription_controller_1.SubscriptionController.getBacsMandatesAdmin);
+router.get('/admin/bacs-mandates', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), subscription_controller_1.SubscriptionController.getBacsMandatesAdmin);
 /**
  * @openapi
  * /api/v1/subscriptions/admin/bacs-mandates/{id}/verify:
@@ -396,5 +397,5 @@ router.get('/admin/bacs-mandates', auth_middleware_1.protect, subscription_contr
  *       500:
  *         description: Internal server error
  */
-router.patch('/admin/bacs-mandates/:id/verify', auth_middleware_1.protect, subscription_controller_1.SubscriptionController.verifyBacsMandateAdmin);
+router.patch('/admin/bacs-mandates/:id/verify', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), subscription_controller_1.SubscriptionController.verifyBacsMandateAdmin);
 exports.default = router;

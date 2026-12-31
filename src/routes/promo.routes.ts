@@ -219,7 +219,7 @@ router.get(
  */
 router.put(
   '/banner',
-  restrictTo(UserRole.ADMIN, UserRole.VENDOR),
+  restrictTo(UserRole.ADMIN),
   promoBannerController.updateBanner
 );
 

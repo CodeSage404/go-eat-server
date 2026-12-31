@@ -122,6 +122,13 @@ const restaurantSchema = new mongoose_1.Schema({
         type: Number,
         default: 0,
     },
+    ratingBreakdown: {
+        1: { type: Number, default: 0 },
+        2: { type: Number, default: 0 },
+        3: { type: Number, default: 0 },
+        4: { type: Number, default: 0 },
+        5: { type: Number, default: 0 },
+    },
     openingHours: {
         Monday: { isOpen: { type: Boolean, default: true }, open: { type: String, default: '08:00 AM' }, close: { type: String, default: '06:00 PM' } },
         Tuesday: { isOpen: { type: Boolean, default: true }, open: { type: String, default: '08:00 AM' }, close: { type: String, default: '06:00 PM' } },
@@ -569,9 +576,9 @@ restaurantSchema.pre('save', function () {
         rest.address.countryCode = rest.countryCode;
     }
     if (!rest.baseCurrency || rest.baseCurrency === 'NGN') {
-        if (rest.countryCode === 'GB')
+        if (rest.countryCode === 'GB' || rest.countryCode === 'UK' || rest.isUk)
             rest.baseCurrency = 'GBP';
-        else if (rest.countryCode === 'IT')
+        else if (rest.countryCode === 'IT' || rest.isItaly)
             rest.baseCurrency = 'EUR';
         else if (rest.countryCode === 'NG')
             rest.baseCurrency = 'NGN';

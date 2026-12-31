@@ -315,14 +315,13 @@ class CategoryController {
         this.createCategory = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const user = req.user;
             let targetRestaurantId = req.body.restaurant;
-            // Enforce outlet scope for Vendors
+            // Enforce outlet scope for Vendors (never trust another restaurant's ID from req.body)
             if (user && user.role === user_model_1.UserRole.VENDOR) {
-                if (!targetRestaurantId) {
-                    const vendorRest = await restaurant_model_1.default.findOne({ owner: user._id });
-                    if (vendorRest) {
-                        targetRestaurantId = vendorRest._id;
-                    }
+                const vendorRest = await restaurant_model_1.default.findOne({ owner: user._id });
+                if (!vendorRest) {
+                    throw new appError_1.default('No restaurant found for your vendor account', 404);
                 }
+                targetRestaurantId = vendorRest._id;
                 req.body.restaurant = targetRestaurantId;
                 req.body.isGlobal = false;
             }

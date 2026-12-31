@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BachsModule = void 0;
 const axios_1 = __importDefault(require("axios"));
+const crypto_1 = __importDefault(require("crypto"));
 const appError_1 = __importDefault(require("../../utils/appError"));
 const logger_1 = __importDefault(require("../../utils/logger"));
 class BachsModule {
@@ -175,6 +176,24 @@ class BachsModule {
         catch (error) {
             logger_1.default.error(`[Bachs] Verification failed: ${error.response?.data ? JSON.stringify(error.response.data) : error.message}`);
             throw new appError_1.default(`Bachs verification error: ${error.response?.data?.message || error.message}`, 400);
+        }
+    }
+    /**
+     * Verify Bachs.io webhook HMAC SHA-256 signature if configured
+     */
+    verifyWebhookSignature(rawBody, signatureHeader, secret) {
+        if (!secret || !signatureHeader)
+            return false;
+        try {
+            const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+            const computed = crypto_1.default.createHmac('sha256', secret).update(bodyStr).digest('hex');
+            const cleanedSig = signatureHeader.replace(/^sha256=/i, '').trim();
+            const hashBuf = Buffer.from(computed, 'hex');
+            const sigBuf = Buffer.from(cleanedSig, 'hex');
+            return sigBuf.length === hashBuf.length && crypto_1.default.timingSafeEqual(sigBuf, hashBuf);
+        }
+        catch {
+            return false;
         }
     }
     /**

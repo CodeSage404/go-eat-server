@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.CatalogImportController = void 0;
 const catalogImport_service_1 = require("../services/catalogImport.service");
+const restaurant_model_1 = __importDefault(require("../models/restaurant.model"));
 const fs_1 = __importDefault(require("fs"));
 class CatalogImportController {
     /**
@@ -13,6 +14,24 @@ class CatalogImportController {
     static async importCatalog(req, res) {
         try {
             const restaurantId = Array.isArray(req.params.restaurantId) ? req.params.restaurantId[0] : req.params.restaurantId;
+            const user = req.user;
+            if (!user) {
+                return res.status(401).json({ success: false, message: 'Authentication required' });
+            }
+            if (user.role !== 'admin' && user.role !== 'staff') {
+                const restaurant = await restaurant_model_1.default.findById(restaurantId);
+                if (!restaurant) {
+                    return res.status(404).json({ success: false, message: 'Restaurant not found' });
+                }
+                const isOwner = restaurant.owner.toString() === user._id.toString();
+                const isAssigned = user.restaurantId && user.restaurantId.toString() === restaurant._id.toString();
+                if (!isOwner && !isAssigned) {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'You do not have permission to import catalog items for this restaurant',
+                    });
+                }
+            }
             let csvData = '';
             // Check if file was uploaded via multipart/form-data
             if (req.file) {

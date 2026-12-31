@@ -92,7 +92,7 @@ router.get('/', restaurantController.getAllRestaurants);
  *       200:
  *         description: Successfully migrated promo fields across all restaurants
  */
-router.post('/migrate-promos', restaurantController.migratePromoFields);
+router.post('/migrate-promos', protect, restrictTo(UserRole.ADMIN), restaurantController.migratePromoFields);
 
 // Protected Vendor Routes that must come before /:id to prevent routing conflicts
 /**

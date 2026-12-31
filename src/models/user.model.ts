@@ -457,10 +457,32 @@ const userSchema = new Schema<IUser>(
 
 // Hash password before saving + generate referralCode + sync regional booleans
 userSchema.pre('save', async function () {
-  if (this.country) {
-    this.isNigeria = (this.country === 'Nigeria');
-    this.isItaly = (this.country === 'Italy');
-    this.isUk = (this.country === 'UK' || this.country === 'United Kingdom');
+  const codeUpper = String(this.countryCode || '').trim().toUpperCase();
+  const countryLower = String(this.country || '').trim().toLowerCase();
+
+  if (codeUpper === 'IT' || countryLower === 'italy' || countryLower === 'italia') {
+    this.country = 'Italy';
+    this.countryCode = 'IT';
+    this.isItaly = true;
+    this.isUk = false;
+    this.isNigeria = false;
+  } else if (
+    codeUpper === 'GB' ||
+    codeUpper === 'UK' ||
+    countryLower === 'uk' ||
+    countryLower === 'united kingdom'
+  ) {
+    this.country = 'United Kingdom';
+    this.countryCode = 'GB';
+    this.isUk = true;
+    this.isItaly = false;
+    this.isNigeria = false;
+  } else if (codeUpper === 'NG' || countryLower === 'nigeria') {
+    this.country = 'Nigeria';
+    this.countryCode = 'NG';
+    this.isNigeria = true;
+    this.isItaly = false;
+    this.isUk = false;
   }
   if (!this.referralCode) {
     const randomHex = crypto.randomBytes(3).toString('hex').toUpperCase();

@@ -1785,6 +1785,7 @@ router.get('/settings', checkPermission(), adminController.getSettings);
  *         description: Settings updated
  */
 router.patch('/settings', checkPermission(), adminController.updateSettings);
+router.post('/settings/reset-fees', checkPermission(), adminController.resetAllFees);
 
 const landingHeroPngUpload = multer({
   storage: multer.memoryStorage(),

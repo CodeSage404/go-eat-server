@@ -8,13 +8,14 @@ class VoiceController {
    * Issue Twilio Voice Access Token for in-app VoIP calling
    */
   public getToken = catchAsync(async (req: Request, res: Response) => {
-    const { orderId, role, platform, target } = req.body;
+    const { orderId, platform, target } = req.body;
 
     const userId = req.user!._id.toString();
+    const verifiedRole = (req.user!.role as 'customer' | 'rider' | 'vendor') || 'customer';
     const tokenData = await voiceService.generateVoiceToken(
       userId,
       orderId || undefined,
-      role || (req.user!.role as any) || 'customer',
+      verifiedRole,
       (platform || 'ios') as 'ios' | 'android',
       target || 'customer'
     );

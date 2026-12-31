@@ -94,7 +94,7 @@ router.get('/', restaurant_controller_1.default.getAllRestaurants);
  *       200:
  *         description: Successfully migrated promo fields across all restaurants
  */
-router.post('/migrate-promos', restaurant_controller_1.default.migratePromoFields);
+router.post('/migrate-promos', auth_middleware_1.protect, (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), restaurant_controller_1.default.migratePromoFields);
 // Protected Vendor Routes that must come before /:id to prevent routing conflicts
 /**
  * @openapi

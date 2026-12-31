@@ -186,6 +186,15 @@ class OrderController {
             let orders = [];
             if (req.user.role === 'customer') {
                 orders = await order_service_1.default.getCustomerOrders(req.user._id);
+                orders = orders.map((ord) => {
+                    const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
+                    if (obj.rider && typeof obj.rider === 'object') {
+                        obj.rider.phoneNumber = maskContactPhone(obj.rider.phoneNumber);
+                        obj.rider.phone = maskContactPhone(obj.rider.phone);
+                        delete obj.rider.email;
+                    }
+                    return obj;
+                });
             }
             else if (req.user.role === 'vendor') {
                 const restaurant = await restaurant_model_1.default.findOne({ owner: req.user._id });
@@ -226,17 +235,6 @@ class OrderController {
                     return obj;
                 });
             }
-            else if (req.user.role === 'customer') {
-                orders = orders.map((ord) => {
-                    const obj = typeof ord?.toObject === 'function' ? ord.toObject() : { ...ord };
-                    if (obj.rider && typeof obj.rider === 'object') {
-                        obj.rider.phoneNumber = maskContactPhone(obj.rider.phoneNumber);
-                        obj.rider.phone = maskContactPhone(obj.rider.phone);
-                        delete obj.rider.email;
-                    }
-                    return obj;
-                });
-            }
             res.status(200).json({
                 status: 'success',
                 results: orders?.length,
@@ -248,6 +246,22 @@ class OrderController {
             const order = await order_service_1.default.getOrderById(id);
             if (!order) {
                 throw new appError_1.default('Order not found', 404);
+            }
+            // Strict IDOR protection: verify caller is admin/staff or a direct party on this order
+            const reqUserId = req.user._id.toString();
+            const isPrivileged = req.user.role === 'admin' || req.user.role === 'staff';
+            const orderCustomerId = order.customer?._id?.toString() || order.customer?.toString();
+            const orderRiderId = order.rider?._id?.toString() || order.rider?.toString();
+            const orderRestaurantOwnerId = order.restaurant?.owner?._id?.toString() || order.restaurant?.owner?.toString();
+            const orderRestaurantId = order.restaurant?._id?.toString() || order.restaurant?.toString();
+            const matchesVendor = req.user.role === 'vendor' &&
+                (orderRestaurantOwnerId === reqUserId ||
+                    (req.user.restaurantId && req.user.restaurantId.toString() === orderRestaurantId));
+            if (!isPrivileged &&
+                orderCustomerId !== reqUserId &&
+                orderRiderId !== reqUserId &&
+                !matchesVendor) {
+                throw new appError_1.default('You do not have permission to access this order', 403);
             }
             const orderObj = order.toObject ? order.toObject() : { ...order };
             if (req.user.role === 'vendor') {
@@ -263,6 +277,7 @@ class OrderController {
             }
             if (req.user.role === 'rider') {
                 order_service_1.default.maskHomeChefKitchenForRider(orderObj);
+                delete orderObj.deliveryPin;
                 delete orderObj.collectionPin;
                 if (orderObj.customer && typeof orderObj.customer === 'object') {
                     orderObj.customer.phoneNumber = maskContactPhone(orderObj.customer.phoneNumber);

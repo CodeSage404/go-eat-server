@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import User, { UserRole, UserStatus } from '../models/user.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import Order, { OrderStatus } from '../models/order.model';
-import Transaction from '../models/transaction.model';
+import Transaction, { TransactionType, TransactionStatus } from '../models/transaction.model';
 import Wallet from '../models/wallet.model';
 import FoodItem from '../models/foodItem.model';
 import AuditLog from '../models/auditLog.model';
@@ -130,7 +130,7 @@ class AdminController {
           _id: null,
           totalSales: { $sum: '$totalAmount' },
           totalDeliveryFees: { $sum: '$deliveryFee' },
-          totalCommission: { $sum: { $multiply: ['$totalAmount', 0.1] } }, // 10% platform commission
+          totalCommission: { $sum: { $ifNull: ['$commissionAmount', 0] } }, // Actual admin-configured commission earned
           count: { $sum: 1 },
         },
       },
@@ -1175,20 +1175,31 @@ class AdminController {
       throw new AppError('Please provide a status', 400);
     }
 
-    const transaction = await Transaction.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { returnDocument: 'after', runValidators: true }
-    );
-
-    if (!transaction) {
+    const existing = await Transaction.findById(req.params.id);
+    if (!existing) {
       throw new AppError('Transaction not found', 404);
+    }
+
+    const previousStatus = existing.status;
+    existing.status = status;
+    await existing.save();
+
+    // Refund wallet atomically if a PENDING withdrawal is marked FAILED
+    if (
+      existing.type === TransactionType.WITHDRAWAL &&
+      previousStatus !== TransactionStatus.FAILED &&
+      status === TransactionStatus.FAILED &&
+      existing.amount > 0
+    ) {
+      await Wallet.findByIdAndUpdate(existing.wallet, {
+        $inc: { balance: existing.amount, availableBalance: existing.amount },
+      });
     }
 
     res.status(200).json({
       status: 'success',
       message: 'Transaction status updated successfully',
-      data: { transaction }
+      data: { transaction: existing }
     });
   });
 
@@ -2177,6 +2188,95 @@ class AdminController {
       data: { settings: this.sanitizeSettingsForAdmin(settings) }
     });
   });
+
+  /**
+   * Reset ALL platform & regional fees, delivery distance rates, commissions, subscription fees,
+   * tax rates, and referral payout rates back to 0 so the admin can configure them from scratch.
+   */
+  public resetAllFees = catchAsync(async (req: Request, res: Response) => {
+    const zeroRegionalBucket = {
+      serviceFee: 0,
+      minOrderAmount: 0,
+      smallOrderFee: 0,
+      smallOrderFeeThreshold: 0,
+      deliveryFeeCalculationMode: 'dynamic_distance',
+      deliveryBaseFee: 0,
+      deliveryFeePerKm: 0,
+      fixedDeliveryFee: 0,
+      multiOutletExtraStopFee: 0,
+      expressDeliverySurcharge: 0,
+      riderBasePayout: 0,
+      riderPerKmPayout: 0,
+      firstBiteMaxFreeAmount: 0,
+      freeDeliveryTiers: [],
+    };
+
+    const zeroSubscriptionPlans = [
+      { market: 'NG', currency: 'NGN', tier: 'payg', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'NG', currency: 'NGN', tier: 'plus', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'NG', currency: 'NGN', tier: 'unlimited', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'UK', currency: 'GBP', tier: 'payg', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'UK', currency: 'GBP', tier: 'plus', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'UK', currency: 'GBP', tier: 'unlimited', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'EU', currency: 'EUR', tier: 'payg', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'EU', currency: 'EUR', tier: 'plus', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+      { market: 'EU', currency: 'EUR', tier: 'unlimited', monthlyFee: 0, commissionRate: 0, foodSalesThreshold: 0, aboveThresholdRate: 0, isActive: true },
+    ];
+
+    const zeroTaxRates = [
+      { countryCode: 'NG', countryName: 'Nigeria', label: 'VAT', rate: 0, isActive: true },
+      { countryCode: 'GB', countryName: 'United Kingdom', label: 'VAT', rate: 0, isActive: true },
+      { countryCode: 'IT', countryName: 'Italy', label: 'IVA', rate: 0, isActive: true },
+    ];
+
+    const zeroReferralRates = [
+      { accountType: 'customer', amount: 0, currency: 'NGN', trigger: 'verification', isActive: true },
+      { accountType: 'vendor', amount: 0, currency: 'NGN', trigger: 'activation', isActive: true },
+      { accountType: 'rider', amount: 0, currency: 'NGN', trigger: 'verification', isActive: true },
+      { accountType: 'home_chef', amount: 0, currency: 'GBP', trigger: 'activation', isActive: true },
+    ];
+
+    const settings = await Setting.findOneAndUpdate(
+      {},
+      {
+        $set: {
+          commissionRate: 0,
+          minOrderAmount: 0,
+          deliveryBaseFee: 0,
+          deliveryFeePerKm: 0,
+          fixedDeliveryFee: 0,
+          serviceFee: 0,
+          smallOrderFee: 0,
+          smallOrderFeeThreshold: 0,
+          multiOutletExtraStopFee: 0,
+          expressDeliverySurcharge: 0,
+          riderBasePayout: 0,
+          riderPerKmPayout: 0,
+          firstBiteMaxFreeAmount: 0,
+          freeDeliveryTiers: [],
+          subscriptionPlans: zeroSubscriptionPlans,
+          taxRates: zeroTaxRates,
+          referralPaymentRates: zeroReferralRates,
+          'userReferralDiscount.enabled': false,
+          'userReferralDiscount.discountPercentage': 0,
+          'userReferralDiscount.maxDiscountAmount': 0,
+          'userReferralDiscount.minOrderAmount': 0,
+          regionalFees: {
+            NG: { ...zeroRegionalBucket },
+            UK: { ...zeroRegionalBucket },
+            IT: { ...zeroRegionalBucket },
+          },
+        },
+      },
+      { returnDocument: 'after', upsert: true, runValidators: true }
+    );
+
+    res.status(200).json({
+      status: 'success',
+      message: 'All platform and regional fees have been reset to 0.',
+      data: { settings: this.sanitizeSettingsForAdmin(settings) },
+    });
+  });
   /**
    * Update Top Spot status for a restaurant
    */
@@ -2430,10 +2530,13 @@ class AdminController {
       });
     }
 
-    // CSV Format helper
+    // CSV Format helper (neutralizes spreadsheet formula injection)
     const escapeCsvCell = (cell: any): string => {
       if (cell === null || cell === undefined) return '';
-      const str = String(cell);
+      let str = String(cell);
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
       if (
         str.includes(',') ||
         str.includes('"') ||

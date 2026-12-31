@@ -68,8 +68,8 @@ class AccountingController {
 
     const ledger = orders.map((o: any) => {
       const gross = Number(o.grossAmount) || (o.items || []).reduce((s: number, it: any) => s + (Number(it.price) || 0) * (Number(it.quantity) || 0), 0);
-      const commissionRate = Number(o.commissionRate) || 0.15;
-      const commission = Number(o.commissionAmount) || round2(gross * commissionRate);
+      const commissionRate = o.commissionRate !== undefined && o.commissionRate !== null ? Number(o.commissionRate) : 0;
+      const commission = o.commissionAmount !== undefined && o.commissionAmount !== null ? Number(o.commissionAmount) : round2(gross * commissionRate);
       const deliveryFee = Number(o.deliveryFee) || 0;
       const serviceFee = Number(o.serviceFee) || 0;
       const smallOrderFee = Number(o.smallOrderFee) || 0;

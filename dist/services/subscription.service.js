@@ -115,7 +115,7 @@ class SubscriptionService {
      * Computes commission for an order according to the exact mathematical algorithm
      * defined in the Partner Subscriptions Technical Implementation Instructions.
      */
-    static async calculateOrderCommission(restaurantId, foodSalesAmount, nonFoodSalesAmount = 0, categoryCommissionRate = 0.15) {
+    static async calculateOrderCommission(restaurantId, foodSalesAmount, nonFoodSalesAmount = 0, categoryCommissionRate = 0) {
         const sub = await this.getOrCreateSubscription(restaurantId);
         const planConfig = await this.getPlanConfig(sub.market, sub.planTier);
         const totalOrderAmount = foodSalesAmount + nonFoodSalesAmount;

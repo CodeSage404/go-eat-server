@@ -112,7 +112,7 @@ const orderSchema = new mongoose_1.Schema({
     },
     commissionRate: {
         type: Number,
-        default: 0.15, // Default 15% platform commission
+        default: 0, // Admin-controlled platform commission (0 until configured)
     },
     commissionAmount: {
         type: Number,

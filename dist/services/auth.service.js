@@ -244,20 +244,25 @@ class AuthService {
         return { user, token };
     }
     async socialLogin(type, token, role = user_model_1.UserRole.CUSTOMER, providedName) {
+        const allowedSocialRoles = [user_model_1.UserRole.CUSTOMER, user_model_1.UserRole.VENDOR, user_model_1.UserRole.RIDER];
+        const safeRole = allowedSocialRoles.includes(role) ? role : user_model_1.UserRole.CUSTOMER;
+        if (role && !allowedSocialRoles.includes(role)) {
+            throw new appError_1.default('Social login is not permitted for privileged administrative roles', 403);
+        }
         let email;
         let socialId;
         let name;
         let picture = undefined;
         if (type === 'google') {
             let payload = null;
+            const validAudiences = [
+                process.env.GOOGLE_CLIENT_ID,
+                process.env.GOOGLE_IOS_CLIENT_ID,
+                '195791016618-46mo0kle1vi8pt34d8adc8n3s6n1poql.apps.googleusercontent.com',
+                '195791016618-jf7m1lp87m040tgcvl4da92qtn71ehgq.apps.googleusercontent.com',
+                '11578371068-gsti8o4ben9b531qllg4peqrjg9adtfa.apps.googleusercontent.com',
+            ].filter(Boolean);
             try {
-                const validAudiences = [
-                    process.env.GOOGLE_CLIENT_ID,
-                    process.env.GOOGLE_IOS_CLIENT_ID,
-                    '195791016618-46mo0kle1vi8pt34d8adc8n3s6n1poql.apps.googleusercontent.com',
-                    '195791016618-jf7m1lp87m040tgcvl4da92qtn71ehgq.apps.googleusercontent.com',
-                    '11578371068-gsti8o4ben9b531qllg4peqrjg9adtfa.apps.googleusercontent.com',
-                ].filter(Boolean);
                 const ticket = await googleClient.verifyIdToken({
                     idToken: token,
                     audience: validAudiences,
@@ -265,18 +270,36 @@ class AuthService {
                 payload = ticket.getPayload();
             }
             catch (tokenErr) {
-                logger_1.default.warn('Google verifyIdToken SDK check failed, trying tokeninfo endpoint:', tokenErr?.message);
+                logger_1.default.warn('Google verifyIdToken SDK check failed, trying tokeninfo endpoint with audience verification:', tokenErr?.message);
                 try {
                     const tokenInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`);
                     if (tokenInfoRes.ok) {
-                        payload = await tokenInfoRes.json();
+                        const info = await tokenInfoRes.json();
+                        const aud = info?.aud || info?.azp;
+                        if (aud && validAudiences.includes(aud)) {
+                            payload = info;
+                        }
+                        else {
+                            logger_1.default.warn(`Rejected Google tokeninfo with untrusted audience: ${aud}`);
+                        }
                     }
                     else {
-                        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                            headers: { Authorization: `Bearer ${token}` },
-                        });
-                        if (userInfoRes.ok) {
-                            payload = await userInfoRes.json();
+                        // Verify OAuth access_token audience before accepting userinfo
+                        const accessInfoRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
+                        if (accessInfoRes.ok) {
+                            const accessInfo = await accessInfoRes.json();
+                            const aud = accessInfo?.aud || accessInfo?.azp;
+                            if (aud && validAudiences.includes(aud)) {
+                                const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                                    headers: { Authorization: `Bearer ${token}` },
+                                });
+                                if (userInfoRes.ok) {
+                                    payload = await userInfoRes.json();
+                                }
+                            }
+                            else {
+                                logger_1.default.warn(`Rejected Google access_token with untrusted audience: ${aud}`);
+                            }
                         }
                     }
                 }
@@ -311,7 +334,7 @@ class AuthService {
         let user = searchConditions.length > 0 ? await user_model_1.default.findOne({ $or: searchConditions }) : null;
         if (user) {
             // 🔒 Role Enforcement on Social Login
-            if (role && user.role !== role) {
+            if (safeRole && user.role !== safeRole) {
                 const portalName = user.role === user_model_1.UserRole.VENDOR
                     ? 'GoEatOne Partner'
                     : user.role === user_model_1.UserRole.RIDER
@@ -341,7 +364,8 @@ class AuthService {
             user = await user_model_1.default.create({
                 email,
                 name,
-                role,
+                role: safeRole,
+                status: safeRole === user_model_1.UserRole.CUSTOMER ? user_model_1.UserStatus.ACTIVE : user_model_1.UserStatus.PENDING,
                 password: randomPassword,
                 googleId: type === 'google' ? socialId : undefined,
                 appleId: type === 'apple' ? socialId : undefined,

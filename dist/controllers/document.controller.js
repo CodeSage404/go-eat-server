@@ -16,16 +16,22 @@ exports.uploadDocument = (0, catchAsync_1.catchAsync)(async (req, res) => {
     }
     const user = req.user;
     if (user && user.role !== 'admin') {
-        if (ownerType === 'user' || ownerType === 'rider') {
-            if (user._id.toString() !== ownerId) {
+        const normalizedOwnerType = String(ownerType || '').toLowerCase().trim();
+        if (normalizedOwnerType === 'user' || normalizedOwnerType === 'rider') {
+            if (user._id.toString() !== String(ownerId)) {
                 throw new appError_1.default('You do not have permission to upload documents for this user', 403);
             }
         }
-        else if (ownerType === 'restaurant') {
+        else if (normalizedOwnerType === 'restaurant' || normalizedOwnerType === 'vendor') {
             const restaurant = await restaurant_model_1.default.findById(ownerId);
-            if (!restaurant || restaurant.owner.toString() !== user._id.toString()) {
+            const matchesRestaurantOwner = restaurant && restaurant.owner.toString() === user._id.toString();
+            const matchesVendorSelf = normalizedOwnerType === 'vendor' && user._id.toString() === String(ownerId);
+            if (!matchesRestaurantOwner && !matchesVendorSelf) {
                 throw new appError_1.default('You do not have permission to upload documents for this restaurant', 403);
             }
+        }
+        else {
+            throw new appError_1.default('Invalid document owner type', 403);
         }
     }
     const newDoc = await document_model_1.default.create({
@@ -50,16 +56,22 @@ exports.getOwnerDocuments = (0, catchAsync_1.catchAsync)(async (req, res) => {
     const { ownerType, ownerId } = req.params;
     const user = req.user;
     if (user && user.role !== 'admin') {
-        if (ownerType === 'user' || ownerType === 'rider') {
-            if (user._id.toString() !== ownerId) {
+        const normalizedOwnerType = String(ownerType || '').toLowerCase().trim();
+        if (normalizedOwnerType === 'user' || normalizedOwnerType === 'rider') {
+            if (user._id.toString() !== String(ownerId)) {
                 throw new appError_1.default('You do not have permission to view these documents', 403);
             }
         }
-        else if (ownerType === 'restaurant') {
+        else if (normalizedOwnerType === 'restaurant' || normalizedOwnerType === 'vendor') {
             const restaurant = await restaurant_model_1.default.findById(ownerId);
-            if (!restaurant || restaurant.owner.toString() !== user._id.toString()) {
+            const matchesRestaurantOwner = restaurant && restaurant.owner.toString() === user._id.toString();
+            const matchesVendorSelf = normalizedOwnerType === 'vendor' && user._id.toString() === String(ownerId);
+            if (!matchesRestaurantOwner && !matchesVendorSelf) {
                 throw new appError_1.default('You do not have permission to view these documents', 403);
             }
+        }
+        else {
+            throw new appError_1.default('You do not have permission to view these documents', 403);
         }
     }
     const documents = await document_model_1.default.find({

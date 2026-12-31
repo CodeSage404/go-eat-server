@@ -158,7 +158,7 @@ export class SubscriptionService {
     restaurantId: string | mongoose.Types.ObjectId,
     foodSalesAmount: number,
     nonFoodSalesAmount: number = 0,
-    categoryCommissionRate: number = 0.15
+    categoryCommissionRate: number = 0
   ): Promise<ICommissionCalculationResult> {
     const sub = await this.getOrCreateSubscription(restaurantId);
     const planConfig = await this.getPlanConfig(sub.market, sub.planTier);

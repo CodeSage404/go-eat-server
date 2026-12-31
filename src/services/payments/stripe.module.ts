@@ -223,8 +223,8 @@ class StripeModule {
   /**
    * Cryptographically verify Stripe Webhook Signature (HMAC SHA-256)
    */
-  verifyWebhookSignature(rawBody: string | Buffer, signatureHeader: string): boolean {
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  verifyWebhookSignature(rawBody: string | Buffer, signatureHeader: string, explicitSecret?: string): boolean {
+    const webhookSecret = (explicitSecret || process.env.STRIPE_WEBHOOK_SECRET || '').trim();
     if (!webhookSecret || !signatureHeader) return false;
 
     try {

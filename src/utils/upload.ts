@@ -236,12 +236,16 @@ export const processBase64Image = async (
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }
-      const matches = formatted.match(/^data:image\/([A-Za-z-+\/]+);base64,(.+)$/);
-      const ext = matches ? `.${matches[1].replace('jpeg', 'jpg')}` : '.jpg';
-      const data = matches ? matches[2] : base64String;
+      const matches = formatted.match(/^data:image\/(jpeg|jpg|png|webp|gif);base64,(.+)$/i);
+      if (!matches) {
+        throw new Error('Unsupported base64 image MIME type');
+      }
+      const rawExt = matches[1].toLowerCase();
+      const ext = rawExt === 'jpeg' ? '.jpg' : `.${rawExt}`;
+      const data = matches[2];
       const buffer = Buffer.from(data, 'base64');
       const filename = `combo-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-      const filePath = path.join(uploadDir, filename);
+      const filePath = path.join(uploadDir, path.basename(filename));
       await fs.promises.writeFile(filePath, buffer);
 
       const baseUrl =

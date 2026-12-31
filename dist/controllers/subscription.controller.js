@@ -215,12 +215,39 @@ class SubscriptionController {
             });
         }
     }
+    static async assertRestaurantAccess(req, restaurantId) {
+        const user = req.user;
+        if (!user)
+            return null;
+        const restaurant = await restaurant_model_1.default.findById(restaurantId);
+        if (!restaurant)
+            return null;
+        if (user.role === 'admin' || user.role === 'staff') {
+            return restaurant;
+        }
+        const ownerId = restaurant.owner?._id
+            ? restaurant.owner._id.toString()
+            : restaurant.owner?.toString();
+        const matchesOwner = ownerId === user._id.toString();
+        const matchesAssigned = user.restaurantId && user.restaurantId.toString() === restaurant._id.toString();
+        if (!matchesOwner && !matchesAssigned) {
+            return 'FORBIDDEN';
+        }
+        return restaurant;
+    }
     /**
      * Get the current active subscription and threshold usage for a restaurant
      */
     static async getCurrentSubscription(req, res) {
         try {
             const restaurantId = Array.isArray(req.params.restaurantId) ? req.params.restaurantId[0] : req.params.restaurantId;
+            const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+            if (access === 'FORBIDDEN') {
+                return res.status(403).json({ success: false, message: 'You do not have permission to view this subscription' });
+            }
+            if (!access) {
+                return res.status(404).json({ success: false, message: 'Restaurant not found' });
+            }
             const sub = await subscription_service_1.SubscriptionService.getOrCreateSubscription(restaurantId);
             const remainingAllowance = Math.max(0, sub.foodSalesThreshold - sub.currentCycleFoodSales);
             return res.status(200).json({
@@ -307,7 +334,14 @@ class SubscriptionController {
             const marketStr = (market && typeof market === 'string' ? market.toUpperCase().trim() : '');
             let restaurant = null;
             if (restaurantId && mongoose_1.default.Types.ObjectId.isValid(restaurantId)) {
-                restaurant = await restaurant_model_1.default.findById(restaurantId);
+                const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+                if (access === 'FORBIDDEN') {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'You do not have permission to manage subscriptions for this restaurant',
+                    });
+                }
+                restaurant = access;
             }
             // If restaurant not found by provided ID, try finding by owner
             if (!restaurant && user?._id) {
@@ -507,13 +541,27 @@ class SubscriptionController {
                 });
             }
             let isSuccess = false;
+            let verifiedMetadata = null;
             if (String(provider).toLowerCase() === 'stripe') {
                 const verification = await stripe_module_1.default.verifyPayment(String(reference));
                 isSuccess = verification.status === 'success' || verification.status === 'paid';
+                verifiedMetadata = verification.metadata;
             }
             else {
                 const verification = await bachs_module_1.default.verifyPayment(String(reference));
                 isSuccess = verification.status === 'success';
+                verifiedMetadata = verification.metadata;
+            }
+            // Ensure verified payment metadata matches the requested restaurantId and planTier
+            if (isSuccess && verifiedMetadata) {
+                if (verifiedMetadata.restaurantId &&
+                    String(verifiedMetadata.restaurantId) !== String(restaurantId)) {
+                    isSuccess = false;
+                }
+                if (verifiedMetadata.planTier &&
+                    String(verifiedMetadata.planTier).toLowerCase() !== String(planTier).toLowerCase()) {
+                    isSuccess = false;
+                }
             }
             if (isSuccess) {
                 const sub = await subscription_service_1.SubscriptionService.updateSubscriptionPlan(String(restaurantId), planTier, provider, String(reference));
@@ -616,7 +664,14 @@ class SubscriptionController {
             let restaurantId = paramRestaurantId;
             let restaurant = null;
             if (restaurantId) {
-                restaurant = await restaurant_model_1.default.findById(restaurantId).populate('owner');
+                const access = await SubscriptionController.assertRestaurantAccess(req, restaurantId);
+                if (access === 'FORBIDDEN') {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'You do not have permission to configure Direct Debit for this restaurant.',
+                    });
+                }
+                restaurant = access ? await restaurant_model_1.default.findById(restaurantId).populate('owner') : null;
             }
             else if (user) {
                 restaurant = await restaurant_model_1.default.findOne({ owner: user._id });

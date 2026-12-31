@@ -126,31 +126,43 @@ class WalletController {
             let wallet = await wallet_model_1.default.findOne({ user: req.user._id });
             const userDoc = await user_model_1.default.findById(req.user._id);
             const hasWithdrawalPin = Boolean(userDoc?.hasWithdrawalPin);
-            // Auto-resolve wallet currency based on vendor outlet or courier country
+            // Auto-resolve wallet currency based on vendor outlet or user country
             let resolvedCurrency = 'NGN';
             const vendorRestaurant = await restaurant_model_1.default.findOne({ owner: req.user._id });
             if (vendorRestaurant?.baseCurrency) {
-                resolvedCurrency = vendorRestaurant.baseCurrency;
+                resolvedCurrency = String(vendorRestaurant.baseCurrency).toUpperCase();
+            }
+            else if (vendorRestaurant) {
+                const rCode = String(vendorRestaurant.countryCode || vendorRestaurant.address?.countryCode || '').toUpperCase();
+                if (vendorRestaurant.isItaly || rCode === 'IT')
+                    resolvedCurrency = 'EUR';
+                else if (vendorRestaurant.isUk || rCode === 'GB' || rCode === 'UK')
+                    resolvedCurrency = 'GBP';
+                else
+                    resolvedCurrency = 'NGN';
             }
             else {
                 const cCode = String(userDoc?.countryCode || userDoc?.country || '').toUpperCase();
-                const isUk = Boolean(userDoc?.isUk || cCode === 'GB' || cCode === 'UK');
-                const isItaly = Boolean(userDoc?.isItaly || cCode === 'IT');
-                if (isUk) {
-                    resolvedCurrency = 'GBP';
-                }
-                else if (isItaly) {
+                const isItaly = Boolean(userDoc?.isItaly || cCode === 'IT' || cCode === 'ITALY');
+                const isUk = Boolean(userDoc?.isUk || cCode === 'GB' || cCode === 'UK' || cCode === 'UNITED KINGDOM');
+                if (isItaly) {
                     resolvedCurrency = 'EUR';
+                }
+                else if (isUk) {
+                    resolvedCurrency = 'GBP';
                 }
                 else {
                     resolvedCurrency = 'NGN';
                 }
             }
-            // Auto-create wallet if it doesn't exist
+            // Auto-create wallet if it doesn't exist; only switch currency automatically when zero-balance
+            // (never silently relabel a non-zero balance across currencies without FX conversion)
             if (!wallet) {
                 wallet = await wallet_model_1.default.create({ user: req.user._id, currency: resolvedCurrency });
             }
-            else if (wallet.currency !== resolvedCurrency && resolvedCurrency !== 'NGN') {
+            else if (wallet.currency !== resolvedCurrency &&
+                (wallet.balance || 0) === 0 &&
+                (wallet.pendingBalance || 0) === 0) {
                 wallet.currency = resolvedCurrency;
                 await wallet.save();
             }

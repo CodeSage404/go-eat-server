@@ -303,6 +303,9 @@ class MenuController {
             if (!existingItem) {
                 throw new appError_1.default('Food item not found', 404);
             }
+            if (existingItem.restaurant.toString() !== String(restaurantId)) {
+                throw new appError_1.default('Food item does not belong to this restaurant', 403);
+            }
             const updateData = { ...req.body };
             const effectivePrice = updateData.price !== undefined ? Number(updateData.price) : existingItem.price;
             if (updateData.salePrice !== undefined && updateData.salePrice !== null && updateData.salePrice !== '') {
@@ -384,6 +387,13 @@ class MenuController {
         this.deleteFoodItem = (0, catchAsync_1.catchAsync)(async (req, res) => {
             const { restaurantId, id } = req.params;
             await this.checkRestaurantOwnership(restaurantId, req.user._id, req.user.role, req.user.restaurantId);
+            const existingItem = await foodItem_model_1.default.findById(id);
+            if (!existingItem) {
+                throw new appError_1.default('Food item not found', 404);
+            }
+            if (existingItem.restaurant.toString() !== String(restaurantId)) {
+                throw new appError_1.default('Food item does not belong to this restaurant', 403);
+            }
             await menu_service_1.default.deleteFoodItem(id);
             (0, restaurant_service_1.syncRestaurantPromoStatus)(restaurantId).catch(() => { });
             res.status(204).json({

@@ -23,6 +23,7 @@ const router = Router({ mergeParams: true }); // Merge restaurantId if needed
  *         description: List of reviews.
  */
 router.get('/restaurant/:restaurantId', reviewController.getRestaurantReviews);
+router.get('/food-item/:foodItemId', reviewController.getFoodItemRatings);
 
 // Protected routes
 router.use(protect);

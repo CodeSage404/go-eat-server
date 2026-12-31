@@ -10,6 +10,7 @@ import Setting from '../models/setting.model';
 import paystackModule from '../services/payments/paystack.module';
 import stripeModule from '../services/payments/stripe.module';
 import monnifyModule from '../services/payments/monnify.module';
+import bachsModule from '../services/payments/bachs.module';
 import { resolveRequestLocation } from '../utils/locationResolver';
 import logger from '../utils/logger';
 
@@ -163,8 +164,26 @@ class PaymentController {
    * Webhook endpoint for Bachs.io
    */
   public handleBachsWebhook = catchAsync(async (req: Request, res: Response) => {
+    const setting = await Setting.findOne();
+    const webhookSecret = (setting?.bachsWebhookSecret || process.env.BACHS_WEBHOOK_SECRET || '').trim();
+    const signature = (
+      req.headers['x-bachs-signature'] ||
+      req.headers['bachs-signature'] ||
+      req.headers['x-signature'] ||
+      ''
+    ) as string;
+    const rawBody = (req as any).rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+
+    if (webhookSecret) {
+      if (!signature || !bachsModule.verifyWebhookSignature(rawBody, signature, webhookSecret)) {
+        throw new AppError('Invalid Bachs webhook signature', 400);
+      }
+    } else if (process.env.NODE_ENV === 'production') {
+      throw new AppError('Bachs webhook secret is not configured', 500);
+    }
+
     const payload = req.body;
-    logger.info(`[Bachs Webhook] Received event payload`);
+    logger.info(`[Bachs Webhook] Received verified event payload`);
     await paymentService.processBachsWebhook(payload);
     res.status(200).json({ received: true });
   });
@@ -175,16 +194,18 @@ class PaymentController {
   public handleStripeWebhook = catchAsync(async (req: Request, res: Response) => {
     const signature = req.headers['stripe-signature'] as string;
     const rawBody = (req as any).rawBody || (typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    const setting = await Setting.findOne();
+    const webhookSecret = (setting?.stripeWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET || '').trim();
 
-    // Cryptographically verify Stripe Webhook Signature if secret configured
-    if (process.env.STRIPE_WEBHOOK_SECRET) {
-      if (!signature) {
-        throw new AppError('Missing Stripe signature header', 400);
-      }
-      const isValid = stripeModule.verifyWebhookSignature(rawBody, signature);
-      if (!isValid) {
-        throw new AppError('Invalid Stripe webhook signature', 400);
-      }
+    if (!webhookSecret) {
+      throw new AppError('Stripe webhook secret is not configured', 500);
+    }
+    if (!signature) {
+      throw new AppError('Missing Stripe signature header', 400);
+    }
+    const isValid = stripeModule.verifyWebhookSignature(rawBody, signature, webhookSecret);
+    if (!isValid) {
+      throw new AppError('Invalid Stripe webhook signature', 400);
     }
 
     const event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
@@ -580,19 +601,23 @@ class PaymentController {
             ? orderId.split(',').map((id: string) => id.trim()).filter((id: string) => mongoose.Types.ObjectId.isValid(id))
             : [orderId].filter((id: string) => mongoose.Types.ObjectId.isValid(id));
 
-          if (targetIds.length > 0) {
+          if (targetIds.length > 0 && reference) {
+            // Only cancel unpaid PAYMENT_PENDING orders (never paid or cash PENDING orders)
             await Order.updateMany(
-              { _id: { $in: targetIds }, status: { $in: [OrderStatus.PAYMENT_PENDING, OrderStatus.PENDING] } },
+              {
+                _id: { $in: targetIds },
+                status: OrderStatus.PAYMENT_PENDING,
+                paymentStatus: { $ne: 'completed' },
+              },
               {
                 status: OrderStatus.CANCELLED,
                 paymentStatus: 'failed',
-                cancellationReason: isCancelled
+                cancelReason: isCancelled
                   ? 'Payment cancelled by customer at payment gateway'
                   : 'Payment transaction failed',
-                cancelledAt: new Date(),
               }
             );
-            logger.info(`Cancelled unpaid pending orders in DB upon gateway abort: ${targetIds.join(', ')}`);
+            logger.info(`Cancelled unpaid PAYMENT_PENDING orders in DB upon gateway abort: ${targetIds.join(', ')}`);
           }
         } catch (updateErr: any) {
           logger.warn(`Failed to update cancelled orders in callback: ${updateErr.message}`);

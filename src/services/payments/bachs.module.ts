@@ -1,4 +1,5 @@
 import axios from 'axios';
+import crypto from 'crypto';
 import AppError from '../../utils/appError';
 import logger from '../../utils/logger';
 
@@ -242,6 +243,23 @@ export class BachsModule {
         `Bachs verification error: ${error.response?.data?.message || error.message}`,
         400
       );
+    }
+  }
+
+  /**
+   * Verify Bachs.io webhook HMAC SHA-256 signature if configured
+   */
+  verifyWebhookSignature(rawBody: string | Buffer, signatureHeader: string, secret: string): boolean {
+    if (!secret || !signatureHeader) return false;
+    try {
+      const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+      const computed = crypto.createHmac('sha256', secret).update(bodyStr).digest('hex');
+      const cleanedSig = signatureHeader.replace(/^sha256=/i, '').trim();
+      const hashBuf = Buffer.from(computed, 'hex');
+      const sigBuf = Buffer.from(cleanedSig, 'hex');
+      return sigBuf.length === hashBuf.length && crypto.timingSafeEqual(sigBuf, hashBuf);
+    } catch {
+      return false;
     }
   }
 

@@ -26,6 +26,7 @@ const router = (0, express_1.Router)({ mergeParams: true }); // Merge restaurant
  *         description: List of reviews.
  */
 router.get('/restaurant/:restaurantId', review_controller_1.default.getRestaurantReviews);
+router.get('/food-item/:foodItemId', review_controller_1.default.getFoodItemRatings);
 // Protected routes
 router.use(auth_middleware_1.protect);
 /**

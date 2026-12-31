@@ -1,6 +1,7 @@
 import Order, { OrderStatus } from '../models/order.model';
 import User, { UserRole } from '../models/user.model';
 import Wallet from '../models/wallet.model';
+import Transaction, { TransactionType, TransactionStatus } from '../models/transaction.model';
 import Restaurant from '../models/restaurant.model';
 import AppError from '../utils/appError';
 import logger from '../utils/logger';
@@ -28,38 +29,55 @@ export class PaymentService {
     if (setting?.forceGlobalPaymentProvider === 'bachs' && bachsEnabled) return 'bachs';
     if (setting?.forceGlobalPaymentProvider === 'stripe' && stripeEnabled) return 'stripe';
 
-    // 2. Determine Country Code from User profile or Order address
-    let countryCode = (user?.countryCode || '').toUpperCase();
-    if (!countryCode) {
-      if (user?.isNigeria) countryCode = 'NG';
-      else if (user?.isUk) countryCode = 'GB';
-      else if (user?.isItaly) countryCode = 'IT';
+    // 2. Prioritize the ORDER's currency & restaurant market FIRST so travelling users
+    // (e.g. UK -> Italy or Nigeria -> Italy) are routed to the exact right market gateway.
+    const orderCurrency = String(order?.currency || (order?.restaurant as any)?.baseCurrency || '').trim().toUpperCase();
+    if (orderCurrency === 'EUR' || orderCurrency === 'GBP' || orderCurrency === 'USD') {
+      if (stripeEnabled) return 'stripe';
+    }
+    if (orderCurrency === 'NGN') {
+      if (bachsEnabled) return 'bachs';
+      return 'stripe';
+    }
+
+    // 3. Fallback to restaurant country -> delivery address -> user profile
+    const rest = order?.restaurant as any;
+    let countryCode = String(rest?.countryCode || rest?.address?.countryCode || '').trim().toUpperCase();
+    if (!countryCode && rest) {
+      if (rest.isItaly) countryCode = 'IT';
+      else if (rest.isUk) countryCode = 'GB';
+      else if (rest.isNigeria) countryCode = 'NG';
     }
 
     if (!countryCode) {
       const locationStr = `${order?.deliveryAddress?.address || ''} ${order?.deliveryAddress?.city || ''} ${order?.deliveryAddress?.state || ''} ${order?.deliveryAddress?.street || ''}`.toLowerCase();
-      if (locationStr.includes('uk') || locationStr.includes('united kingdom') || locationStr.includes('london') || locationStr.includes('gb') || locationStr.includes('england') || locationStr.includes('manchester')) {
-        countryCode = 'GB';
-      } else if (locationStr.includes('italy') || locationStr.includes('italia') || locationStr.includes('rome') || locationStr.includes('milan')) {
+      if (locationStr.includes('italy') || locationStr.includes('italia') || locationStr.includes('rome') || locationStr.includes('milan')) {
         countryCode = 'IT';
+      } else if (locationStr.includes('uk') || locationStr.includes('united kingdom') || locationStr.includes('london') || locationStr.includes('gb') || locationStr.includes('england') || locationStr.includes('manchester')) {
+        countryCode = 'GB';
       } else if (locationStr.includes('nigeria') || locationStr.includes('lagos') || locationStr.includes('abuja') || locationStr.includes('enugu')) {
         countryCode = 'NG';
       }
     }
 
-    // 3. User requested provider if valid production provider
-    if (requestedProvider === 'bachs' && bachsEnabled) return 'bachs';
-    if (requestedProvider === 'stripe' && stripeEnabled) return 'stripe';
-
-    // 4. Nigeria strictly uses Bachs.io for all NGN card & transfer transactions
-    if (countryCode === 'NG' || user?.isNigeria || String(order?.currency || '').toUpperCase() === 'NGN') {
-      if (bachsEnabled) return 'bachs';
-      return 'stripe';
+    if (!countryCode) {
+      countryCode = (user?.countryCode || '').toUpperCase();
+      if (!countryCode) {
+        if (user?.isItaly) countryCode = 'IT';
+        else if (user?.isUk) countryCode = 'GB';
+        else if (user?.isNigeria) countryCode = 'NG';
+      }
     }
 
-    // 5. UK, Italy and Global markets strictly use Stripe
-    if (stripeEnabled) return 'stripe';
-    return bachsEnabled ? 'bachs' : 'stripe';
+    // 4. Explicit valid requested provider (only if compatible)
+    if (requestedProvider === 'bachs' && bachsEnabled && countryCode === 'NG') return 'bachs';
+    if (requestedProvider === 'stripe' && stripeEnabled) return 'stripe';
+
+    // 5. Nigeria uses Bachs.io; UK/Italy/Global use Stripe
+    if (countryCode === 'NG') {
+      return bachsEnabled ? 'bachs' : 'stripe';
+    }
+    return stripeEnabled ? 'stripe' : 'bachs';
   }
 
   /**
@@ -72,7 +90,7 @@ export class PaymentService {
     callbackUrl?: string
   ): Promise<{ authorizationUrl: string; accessCode?: string; reference: string; provider: PaymentProvider }> {
     const orderIdList = orderId.includes(',') ? orderId.split(',').map(s => s.trim()) : [orderId.trim()];
-    const orders = await Order.find({ _id: { $in: orderIdList } });
+    const orders = await Order.find({ _id: { $in: orderIdList } }).populate('restaurant');
     if (!orders || orders.length === 0) throw new AppError('Order(s) not found', 404);
 
     const order = orders[0];
@@ -168,14 +186,22 @@ export class PaymentService {
         provider: 'flutterwave',
       };
     } else if (activeProvider.toLowerCase() === 'stripe') {
-      const userCountryCode = (user?.countryCode || (user?.isNigeria ? 'NG' : user?.isUk ? 'GB' : user?.isItaly ? 'IT' : '')).toUpperCase();
+      // Strictly prioritize the order's currency & restaurant market BEFORE stale user profile flags
+      const orderCurrencyLower = String(order.currency || (order.restaurant as any)?.baseCurrency || '').trim().toLowerCase();
+      const restCode = String((order.restaurant as any)?.countryCode || (order.restaurant as any)?.address?.countryCode || '').trim().toUpperCase();
+      const userCountryCode = (user?.countryCode || (user?.isItaly ? 'IT' : user?.isUk ? 'GB' : user?.isNigeria ? 'NG' : '')).toUpperCase();
+
       let stripeCurrency = 'gbp';
-      if (user?.isItaly || userCountryCode === 'IT' || (order.currency && String(order.currency).toLowerCase() === 'eur')) {
+      if (orderCurrencyLower === 'eur' || restCode === 'IT' || (order.restaurant as any)?.isItaly) {
         stripeCurrency = 'eur';
-      } else if (user?.isUk || userCountryCode === 'GB' || userCountryCode === 'UK' || (order.currency && String(order.currency).toLowerCase() === 'gbp')) {
+      } else if (orderCurrencyLower === 'gbp' || restCode === 'GB' || restCode === 'UK' || (order.restaurant as any)?.isUk) {
         stripeCurrency = 'gbp';
-      } else if (order.currency) {
-        stripeCurrency = String(order.currency).toLowerCase();
+      } else if (orderCurrencyLower === 'usd') {
+        stripeCurrency = 'usd';
+      } else if (userCountryCode === 'IT' || user?.isItaly) {
+        stripeCurrency = 'eur';
+      } else if (userCountryCode === 'GB' || userCountryCode === 'UK' || user?.isUk) {
+        stripeCurrency = 'gbp';
       }
 
       // Conversion rates are configured by the admin (NGN per 1 unit of foreign currency).
@@ -231,7 +257,7 @@ export class PaymentService {
 
       let transactionCharge: number | undefined;
       if (subaccount) {
-        const commissionRate = setting?.commissionRate || 10;
+        const commissionRate = setting?.commissionRate ?? 0;
         transactionCharge = 100 - commissionRate; // Percentage to vendor
       }
 
@@ -411,7 +437,7 @@ export class PaymentService {
       ? metaOrderIds.split(',').map((s: string) => s.trim()).filter(Boolean)
       : (orderId ? [orderId.trim()] : []);
 
-    const orders = await Order.find({ _id: { $in: orderIdList } });
+    const orders = await Order.find({ _id: { $in: orderIdList } }).populate('restaurant');
 
     for (const order of orders) {
       if (order.paymentStatus !== 'completed') {
@@ -422,36 +448,11 @@ export class PaymentService {
         }
         await order.save();
 
-        // Split logic per order
+        // Vendor & courier settlements are handled exclusively by settlementService
+        // on order acceptance (pendingBalance) and delivery completion (availableBalance)
+        // to prevent premature payouts and double-crediting.
         try {
-          const restaurantId = (order.restaurant as any)?._id || order.restaurant;
-          const restaurant = restaurantId ? await Restaurant.findById(restaurantId) : null;
-          const setting = await Setting.findOne();
-          const commissionRate = setting?.commissionRate || 10;
-          
-          const subtotal = order.totalAmount - (order.deliveryFee || 0);
-          const adminCut = (subtotal * commissionRate) / 100;
-          const vendorCut = subtotal - adminCut;
-          
-          if (restaurant && restaurant.owner && vendorCut > 0) {
-            let vendorWallet = await Wallet.findOne({ user: restaurant.owner });
-            if (!vendorWallet) {
-              vendorWallet = await Wallet.create({ user: restaurant.owner, balance: 0 });
-            }
-            
-            if (restaurant.paystackSubaccountCode && provider === 'paystack') {
-              logger.info(`Vendor ${restaurant.owner} automatically paid via Paystack Subaccount.`);
-            } else {
-              vendorWallet.balance += vendorCut;
-              await vendorWallet.save();
-
-              try {
-                await this.payoutRestaurant(restaurant.owner.toString(), vendorCut, provider);
-              } catch (payoutErr: any) {
-                logger.warn(`Automatic vendor payout delayed for order ${order._id}: ${payoutErr.message}`);
-              }
-            }
-          }
+          logger.info(`✅ Payment verified for order ${order._id} (${order.currency || 'NGN'} ${order.totalAmount}); awaiting outlet acceptance/settlement.`);
         } catch (splitErr: any) {
           logger.error(`Error processing vendor split for order ${order._id}:`, splitErr.message);
         }
@@ -618,51 +619,61 @@ export class PaymentService {
       throw new AppError('Delivery rider not found', 404);
     }
 
-    const wallet = await Wallet.findOne({ user: riderId });
+    // Atomically reserve/deduct balance BEFORE initiating external transfer to prevent TOCTOU double-spend
+    const wallet = await Wallet.findOneAndUpdate(
+      {
+        user: riderId,
+        isSettlementOnHold: { $ne: true },
+        balance: { $gte: amount },
+      },
+      {
+        $inc: { balance: -amount, availableBalance: -amount },
+        $set: { lastPayoutDate: new Date() },
+      },
+      { new: true }
+    );
     if (!wallet) {
-      throw new AppError('Rider wallet not found', 404);
-    }
-
-    if (wallet.balance < amount) {
-      throw new AppError(`Insufficient wallet balance. Current balance: NGN ${wallet.balance}`, 400);
+      throw new AppError('Rider wallet not found, on hold, or insufficient balance', 400);
     }
 
     const bankAccount = wallet.bankAccount;
     if (!bankAccount || !bankAccount.accountNumber || !bankAccount.bankCode) {
+      await Wallet.findByIdAndUpdate(wallet._id, { $inc: { balance: amount, availableBalance: amount } });
       throw new AppError('Rider has not configured valid bank account details for payout', 400);
     }
 
     const reference = `PAYOUT_RIDER_${riderId}_${Date.now()}`;
     let transferResult: any;
 
-    if (provider.toLowerCase() === 'bachs' || provider.toLowerCase() === 'paystack') {
-      transferResult = await bachsModule.initiatePayout({
-        amount,
-        accountNumber: bankAccount.accountNumber,
-        bankCode: bankAccount.bankCode,
-        reference,
-        narration: `Go-Eat Rider Payout (${rider.name})`,
-        beneficiaryName: bankAccount.accountName || rider.name,
-      });
-    } else if (provider.toLowerCase() === 'stripe') {
-      transferResult = { status: 'submitted', reference, message: 'Dispatched via Stripe Connect' };
-    } else {
-      transferResult = await bachsModule.initiatePayout({
-        amount,
-        accountNumber: bankAccount.accountNumber,
-        bankCode: bankAccount.bankCode,
-        reference,
-        narration: `Go-Eat Rider Payout (${rider.name})`,
-        beneficiaryName: bankAccount.accountName || rider.name,
-      });
+    try {
+      if (provider.toLowerCase() === 'stripe') {
+        transferResult = { status: 'submitted', reference, message: 'Dispatched via Stripe Connect' };
+      } else {
+        transferResult = await bachsModule.initiatePayout({
+          amount,
+          accountNumber: bankAccount.accountNumber,
+          bankCode: bankAccount.bankCode,
+          reference,
+          narration: `Go-Eat Rider Payout (${rider.name})`,
+          beneficiaryName: bankAccount.accountName || rider.name,
+        });
+      }
+    } catch (transferErr) {
+      // Rollback balance atomically on external payout failure
+      await Wallet.findByIdAndUpdate(wallet._id, { $inc: { balance: amount, availableBalance: amount } });
+      throw transferErr;
     }
 
-    // Deduct amount from wallet balance after transfer initiation
-    wallet.balance -= amount;
-    wallet.lastPayoutDate = new Date();
-    await wallet.save();
+    await Transaction.create({
+      wallet: wallet._id,
+      amount,
+      type: TransactionType.WITHDRAWAL,
+      status: TransactionStatus.COMPLETED,
+      description: `Rider payout via ${provider}`,
+      reference,
+    });
 
-    logger.info(`✅ Successful payout of NGN ${amount} to rider ${rider.name} (${riderId}) via ${provider}`);
+    logger.info(`✅ Successful payout of ${wallet.currency || 'NGN'} ${amount} to rider ${rider.name} (${riderId}) via ${provider}`);
 
     return {
       reference,
@@ -677,56 +688,73 @@ export class PaymentService {
    * Payout / Transfer money to a Restaurant Vendor's Bank Account
    */
   async payoutRestaurant(
-    restaurantId: string,
+    restaurantOrOwnerId: string,
     amount: number,
     provider: PaymentProvider = (process.env.DEFAULT_PAYMENT_PROVIDER as PaymentProvider) || 'bachs'
   ): Promise<any> {
     if (amount <= 0) throw new AppError('Payout amount must be greater than zero', 400);
 
-    const wallet = await Wallet.findOne({ user: restaurantId });
-    if (!wallet) {
-      throw new AppError('Restaurant wallet not found', 404);
+    // Resolve restaurant.owner if a restaurantId was passed instead of an owner userId
+    let ownerUserId = restaurantOrOwnerId;
+    const restDoc = await Restaurant.findById(restaurantOrOwnerId).select('owner name');
+    if (restDoc?.owner) {
+      ownerUserId = restDoc.owner.toString();
     }
 
-    if (wallet.balance < amount) {
-      throw new AppError(`Insufficient wallet balance. Current balance: NGN ${wallet.balance}`, 400);
+    // Atomically reserve/deduct balance BEFORE initiating external transfer to prevent TOCTOU double-spend
+    const wallet = await Wallet.findOneAndUpdate(
+      {
+        user: ownerUserId,
+        isSettlementOnHold: { $ne: true },
+        balance: { $gte: amount },
+      },
+      {
+        $inc: { balance: -amount, availableBalance: -amount },
+        $set: { lastPayoutDate: new Date() },
+      },
+      { new: true }
+    );
+    if (!wallet) {
+      throw new AppError('Restaurant wallet not found, on hold, or insufficient balance', 400);
     }
 
     const bankAccount = wallet.bankAccount;
     if (!bankAccount || !bankAccount.accountNumber || !bankAccount.bankCode) {
+      await Wallet.findByIdAndUpdate(wallet._id, { $inc: { balance: amount, availableBalance: amount } });
       throw new AppError('Restaurant has not configured valid bank account details for payout', 400);
     }
 
-    const reference = `PAYOUT_REST_${restaurantId}_${Date.now()}`;
+    const reference = `PAYOUT_REST_${ownerUserId}_${Date.now()}`;
     let transferResult: any;
 
-    if (provider.toLowerCase() === 'bachs' || provider.toLowerCase() === 'paystack') {
-      transferResult = await bachsModule.initiatePayout({
-        amount,
-        accountNumber: bankAccount.accountNumber,
-        bankCode: bankAccount.bankCode,
-        reference,
-        narration: 'Go-Eat Restaurant Payout',
-        beneficiaryName: bankAccount.accountName || 'Go-Eat Vendor',
-      });
-    } else if (provider.toLowerCase() === 'stripe') {
-      transferResult = { status: 'submitted', reference, message: 'Dispatched via Stripe Connect' };
-    } else {
-      transferResult = await bachsModule.initiatePayout({
-        amount,
-        accountNumber: bankAccount.accountNumber,
-        bankCode: bankAccount.bankCode,
-        reference,
-        narration: 'Go-Eat Restaurant Payout',
-        beneficiaryName: bankAccount.accountName || 'Go-Eat Vendor',
-      });
+    try {
+      if (provider.toLowerCase() === 'stripe') {
+        transferResult = { status: 'submitted', reference, message: 'Dispatched via Stripe Connect' };
+      } else {
+        transferResult = await bachsModule.initiatePayout({
+          amount,
+          accountNumber: bankAccount.accountNumber,
+          bankCode: bankAccount.bankCode,
+          reference,
+          narration: `Go-Eat Restaurant Payout${restDoc?.name ? ` (${restDoc.name})` : ''}`,
+          beneficiaryName: bankAccount.accountName || restDoc?.name || 'Go-Eat Vendor',
+        });
+      }
+    } catch (transferErr) {
+      await Wallet.findByIdAndUpdate(wallet._id, { $inc: { balance: amount, availableBalance: amount } });
+      throw transferErr;
     }
 
-    wallet.balance -= amount;
-    wallet.lastPayoutDate = new Date();
-    await wallet.save();
+    await Transaction.create({
+      wallet: wallet._id,
+      amount,
+      type: TransactionType.WITHDRAWAL,
+      status: TransactionStatus.COMPLETED,
+      description: `Restaurant payout via ${provider}`,
+      reference,
+    });
 
-    logger.info(`✅ Successful payout of NGN ${amount} to restaurant vendor (${restaurantId}) via ${provider}`);
+    logger.info(`✅ Successful payout of ${wallet.currency || 'NGN'} ${amount} to restaurant owner (${ownerUserId}) via ${provider}`);
 
     return {
       reference,

@@ -163,8 +163,12 @@ class RestaurantController {
                 throw new appError_1.default(validatedData.error.issues.map(i => i.message).join(', '), 400);
             }
             const restaurant = await restaurant_service_1.default.createRestaurant({
-                ...req.body,
+                ...validatedData.data,
                 owner: req.user._id, // Assuming req.user is populated by auth middleware
+                status: restaurant_model_1.RestaurantStatus.PENDING,
+                isVerified: false,
+                isFoundingPartner: false,
+                subscriptionPlan: 'payg',
             });
             res.status(201).json({
                 status: 'success',

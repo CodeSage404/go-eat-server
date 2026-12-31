@@ -213,7 +213,7 @@ router.get('/banner/config', (0, auth_middleware_1.restrictTo)(user_model_1.User
  *       403:
  *         description: Forbidden - only admins and vendors can access
  */
-router.put('/banner', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN, user_model_1.UserRole.VENDOR), promoBanner_controller_1.default.updateBanner);
+router.put('/banner', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), promoBanner_controller_1.default.updateBanner);
 /**
  * @openapi
  * /api/v1/promos/apply:

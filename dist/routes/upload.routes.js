@@ -23,11 +23,21 @@ const memUpload = (0, multer_1.default)({
     limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
     fileFilter: (req, file, cb) => {
         const allowedExt = /\.(jpe?g|png|webp|gif|pdf|heic|heif)$/i;
-        const isImageOrPdfMime = file.mimetype && (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf');
-        const hasValidExt = allowedExt.test(file.originalname) || !file.originalname.includes('.');
-        if (isImageOrPdfMime || hasValidExt)
+        const allowedMimes = [
+            'image/jpeg',
+            'image/jpg',
+            'image/png',
+            'image/webp',
+            'image/gif',
+            'image/heic',
+            'image/heif',
+            'application/pdf',
+        ];
+        const isValidMime = Boolean(file.mimetype && allowedMimes.includes(file.mimetype.toLowerCase()));
+        const hasValidExt = Boolean(file.originalname && allowedExt.test(file.originalname));
+        if (isValidMime && hasValidExt)
             return cb(null, true);
-        cb(new Error('Only images (jpg, jpeg, png, webp, gif) are allowed!'));
+        cb(new Error('Only valid image (jpg, jpeg, png, webp, gif, heic) and PDF files are allowed!'));
     },
 });
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));

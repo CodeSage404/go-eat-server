@@ -86,6 +86,18 @@ class VoiceService {
             if (!order) {
                 throw new appError_1.default('Order not found', 404);
             }
+            // Enforce order membership before issuing VoIP tokens or returning party metadata
+            const customerId = order.customer?._id?.toString() || order.customer?.toString();
+            const riderId = order.rider?._id?.toString() || order.rider?.toString();
+            const vendorOwnerId = order.restaurant?.owner?._id?.toString() || order.restaurant?.owner?.toString();
+            const isParticipant = userId === customerId ||
+                userId === riderId ||
+                userId === vendorOwnerId ||
+                role === 'admin' ||
+                role === 'staff';
+            if (!isParticipant) {
+                throw new appError_1.default('You are not authorized to initiate a voice call for this order', 403);
+            }
         }
         const { keySid, keySecret } = await this.getOrCreateApiKey();
         const identity = `${role}_${userId}`;

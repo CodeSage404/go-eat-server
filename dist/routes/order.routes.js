@@ -174,7 +174,7 @@ router.use(auth_middleware_1.protect);
  *       401:
  *         description: Unauthorized.
  */
-router.post('/reset-first-bite', order_controller_1.default.resetFirstBite);
+router.post('/reset-first-bite', (0, auth_middleware_1.restrictTo)(user_model_1.UserRole.ADMIN), order_controller_1.default.resetFirstBite);
 // Customer routes
 /**
  * @openapi
