@@ -4,10 +4,30 @@ import HomeChefApplication from '../models/homeChefApplication.model';
 import Restaurant, { RestaurantStatus } from '../models/restaurant.model';
 import User, { UserRole, UserStatus } from '../models/user.model';
 import referralService from '../services/referral.service';
+import emailService from '../services/email.service';
+import notificationService from '../services/notification.service';
+import { NotificationType } from '../models/userNotification.model';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
 
 const STAGES = ['submitted', 'hygiene_check', 'kitchen_verification', 'setup_training', 'approved'];
+
+const STAGE_LABELS: Record<string, string> = {
+  submitted: 'Application Received',
+  hygiene_check: 'Food Hygiene Check',
+  kitchen_verification: 'Home Kitchen Verification',
+  setup_training: 'Menu Setup & Onboarding',
+  approved: 'Approved — Welcome to GoEatOne!',
+  rejected: 'Application Update Needed',
+};
+
+function resolveCountryMeta(country?: string): { countryCode: string; baseCurrency: string } {
+  const c = String(country || '').trim().toLowerCase();
+  if (c.includes('ital')) return { countryCode: 'IT', baseCurrency: 'EUR' };
+  if (c.includes('ireland') || c === 'ie') return { countryCode: 'IE', baseCurrency: 'EUR' };
+  if (c.includes('nigeria') || c === 'ng') return { countryCode: 'NG', baseCurrency: 'NGN' };
+  return { countryCode: 'GB', baseCurrency: 'GBP' };
+}
 
 class HomeChefController {
   /**
@@ -77,12 +97,83 @@ class HomeChefController {
       }
     }
 
+    // Send non-blocking confirmation email + notification to applicant
+    this.notifyApplicantStatus(
+      application,
+      'submitted',
+      'Application received. Our team will review and contact you within 24 hours.'
+    );
+
     res.status(201).json({
       status: 'success',
       message: 'Application received! Our team will review your details and contact you within 24 hours.',
       data: { application: this.publicView(application) },
     });
   });
+
+  /**
+   * Sends an email alert and in-app/push notification whenever a Home Chef application status changes.
+   */
+  private notifyApplicantStatus(
+    application: any,
+    status: string,
+    note?: string,
+    rejectionReason?: string
+  ) {
+    // 1. Branded Email Alert
+    if (application?.email) {
+      emailService
+        .sendHomeChefStatusUpdate(application.email, {
+          fullName: application.fullName || 'Home Chef',
+          kitchenName: application.kitchenName || 'Your Kitchen',
+          reference: application.reference || '',
+          status,
+          note,
+          rejectionReason,
+          country: application.address?.country,
+        })
+        .catch(() => undefined);
+    }
+
+    // 2. Push & In-App Notification if the applicant has a user account
+    (async () => {
+      try {
+        let userId = application?.applicant ? String(application.applicant) : null;
+        if (!userId && application?.email) {
+          const existingUser = await User.findOne({ email: String(application.email).toLowerCase().trim() }).select('_id');
+          if (existingUser) userId = String(existingUser._id);
+        }
+        if (!userId) return;
+
+        const stageLabel = STAGE_LABELS[status] || status.replace(/_/g, ' ');
+        const title =
+          status === 'approved'
+            ? 'Home Chef Application Approved!'
+            : status === 'rejected'
+            ? 'Update on your Home Chef Application'
+            : `Home Chef Update: ${stageLabel}`;
+        const body =
+          status === 'rejected'
+            ? (rejectionReason || note || `Please check your email for details regarding ${application.kitchenName}.`)
+            : note || `Your application (${application.reference}) is now at: ${stageLabel}.`;
+
+        await notificationService.sendNotification(
+          userId,
+          title,
+          body,
+          {
+            type: 'HOME_CHEF_STATUS',
+            applicationId: String(application._id),
+            reference: application.reference,
+            status,
+          },
+          NotificationType.SYSTEM
+        );
+      } catch {
+        // non-blocking
+      }
+    })();
+  }
 
   public trackApplication = catchAsync(async (req: Request, res: Response) => {
     const reference = String(req.params.reference || req.query.reference || '').trim().toUpperCase();
@@ -220,9 +311,12 @@ class HomeChefController {
 
     await application.save();
 
+    // Notify the applicant by email + push/in-app notification
+    this.notifyApplicantStatus(application, status, note, application.rejectionReason);
+
     res.status(200).json({
       status: 'success',
-      message: 'Application status updated',
+      message: 'Application status updated and applicant notified',
       data: { application },
     });
   });
@@ -259,6 +353,7 @@ class HomeChefController {
       await User.findByIdAndUpdate(ownerId, { role: 'vendor' }).catch(() => undefined);
 
       const coords = application.deliveryOptions?.collectionPointCoordinates;
+      const { countryCode, baseCurrency } = resolveCountryMeta(application.address?.country);
       restaurant = await Restaurant.create({
         owner: ownerId,
         name: application.kitchenName,
@@ -269,7 +364,7 @@ class HomeChefController {
           state: application.address?.state || '',
           zipCode: application.address?.postcode || '',
           country: application.address?.country || 'United Kingdom',
-          countryCode: (application.address?.country || '').toLowerCase().includes('united') ? 'GB' : 'NG',
+          countryCode,
         },
         location: { type: 'Point', coordinates: coords && coords.length >= 2 ? coords : [0, 0] },
         deliveryFee: 0,
@@ -281,8 +376,8 @@ class HomeChefController {
         isVerified: true,
         status: RestaurantStatus.ACTIVE,
         country: application.address?.country || 'United Kingdom',
-        countryCode: (application.address?.country || '').toLowerCase().includes('united') ? 'GB' : 'NG',
-        baseCurrency: (application.address?.country || '').toLowerCase().includes('united') ? 'GBP' : 'NGN',
+        countryCode,
+        baseCurrency,
         homeChefProfile: {
           application: application._id,
           ownerName: application.fullName,
@@ -345,9 +440,18 @@ class HomeChefController {
       await referralService.qualifyReferral(application.applicant, 'activation', { reason: 'Home Chef application approved' });
     }
 
+    // Alert the applicant immediately that they have been approved
+    this.notifyApplicantStatus(
+      application,
+      'approved',
+      restaurant
+        ? `Your Home Chef kitchen "${restaurant.name}" has been approved and is ready to set up.`
+        : 'Your Home Chef application has been approved!'
+    );
+
     res.status(200).json({
       status: 'success',
-      message: 'Home Chef approved successfully',
+      message: 'Home Chef approved and applicant notified',
       data: { application, restaurant },
     });
   });

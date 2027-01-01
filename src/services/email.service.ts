@@ -1000,6 +1000,181 @@ class EmailService {
   }
 
   /**
+   * Sends a Home Chef application confirmation or status update email
+   */
+  public async sendHomeChefStatusUpdate(
+    to: string,
+    data: {
+      fullName: string;
+      kitchenName: string;
+      reference: string;
+      status: string;
+      note?: string;
+      rejectionReason?: string;
+      country?: string;
+    }
+  ): Promise<void> {
+    if (!to) return;
+    const isIT = (data.country || '').trim().toLowerCase().includes('ital');
+    const escapeHtml = (str: string) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const STAGE_META: Record<
+      string,
+      {
+        labelEn: string;
+        labelIt: string;
+        badgeBg: string;
+        badgeColor: string;
+        headlineEn: string;
+        headlineIt: string;
+        bodyEn: string;
+        bodyIt: string;
+      }
+    > = {
+      submitted: {
+        labelEn: 'Application Received',
+        labelIt: 'Candidatura Ricevuta',
+        badgeBg: '#FEF3C7',
+        badgeColor: '#92400E',
+        headlineEn: 'We received your Home Chef application!',
+        headlineIt: 'Abbiamo ricevuto la tua candidatura Home Chef!',
+        bodyEn: 'Thank you for applying to cook on GoEatOne. Our team is reviewing your details and will contact you within 24 hours.',
+        bodyIt: 'Grazie per esserti candidato su GoEatOne. Il nostro team sta esaminando i tuoi dati e ti contatterà entro 24 ore.',
+      },
+      hygiene_check: {
+        labelEn: 'Food Hygiene Check',
+        labelIt: 'Verifica Igiene Alimentare',
+        badgeBg: '#E0F2FE',
+        badgeColor: '#0369A1',
+        headlineEn: 'Your application moved to Food Hygiene Check',
+        headlineIt: 'La tua candidatura è in Verifica Igiene Alimentare',
+        bodyEn: 'Our team is now checking your food hygiene training and registration details. We will let you know right away if we need anything else.',
+        bodyIt: 'Il nostro team sta verificando il tuo attestato HACCP e la registrazione. Ti avviseremo subito se serve altro.',
+      },
+      kitchen_verification: {
+        labelEn: 'Kitchen Verification',
+        labelIt: 'Verifica Cucina',
+        badgeBg: '#E0E7FF',
+        badgeColor: '#3730A3',
+        headlineEn: 'Your application moved to Kitchen Verification',
+        headlineIt: 'La tua candidatura è in Verifica Cucina',
+        bodyEn: 'Great progress! We are reviewing your kitchen setup, supporting documents, and privacy-first delivery preferences.',
+        bodyIt: 'Ottimo passo avanti! Stiamo verificando la tua cucina, i documenti e le preferenze di consegna.',
+      },
+      setup_training: {
+        labelEn: 'Menu Setup & Onboarding',
+        labelIt: 'Configurazione Menu e Avvio',
+        badgeBg: '#EDE9FE',
+        badgeColor: '#5B21B6',
+        headlineEn: 'Almost there — Menu Setup & Onboarding',
+        headlineIt: 'Ci siamo quasi — Configurazione Menu',
+        bodyEn: 'Your verification checks are nearly complete! Next, we will help you set up your menu and get ready to accept orders.',
+        bodyIt: 'Le verifiche sono quasi concluse! Ora ti aiuteremo a preparare il menu per iniziare a ricevere ordini.',
+      },
+      approved: {
+        labelEn: 'Approved — Welcome to GoEatOne!',
+        labelIt: 'Approvato — Benvenuto su GoEatOne!',
+        badgeBg: '#D1FAE5',
+        badgeColor: '#065F46',
+        headlineEn: 'Congratulations! Your Home Chef kitchen is approved',
+        headlineIt: 'Congratulazioni! La tua cucina Home Chef è stata approvata',
+        bodyEn: 'Your Home Chef application has been approved. You can now sign in to the GoEatOne Partners app to manage your menu and start taking orders.',
+        bodyIt: 'La tua candidatura Home Chef è stata approvata. Puoi accedere all’app GoEatOne Partners per gestire il menu e ricevere ordini.',
+      },
+      rejected: {
+        labelEn: 'Update Needed',
+        labelIt: 'Aggiornamento Richiesto',
+        badgeBg: '#FFE4E6',
+        badgeColor: '#9F1239',
+        headlineEn: 'Update regarding your Home Chef application',
+        headlineIt: 'Aggiornamento sulla tua candidatura Home Chef',
+        bodyEn: 'We were unable to approve your Home Chef application at this time. Please see the details from our team below.',
+        bodyIt: 'Al momento non è stato possibile approvare la tua candidatura Home Chef. Consulta i dettagli qui sotto.',
+      },
+    };
+
+    const meta = STAGE_META[data.status] || {
+      labelEn: data.status.replace(/_/g, ' '),
+      labelIt: data.status.replace(/_/g, ' '),
+      badgeBg: '#F3F4F6',
+      badgeColor: '#1F2937',
+      headlineEn: 'Your Home Chef application status was updated',
+      headlineIt: 'Lo stato della tua candidatura Home Chef è stato aggiornato',
+      bodyEn: 'There is a new update on your GoEatOne Home Chef application.',
+      bodyIt: 'C’è un nuovo aggiornamento sulla tua candidatura GoEatOne Home Chef.',
+    };
+
+    const stageLabel = isIT ? meta.labelIt : meta.labelEn;
+    const headline = isIT ? meta.headlineIt : meta.headlineEn;
+    const bodyText = isIT ? meta.bodyIt : meta.bodyEn;
+    const noteText = (data.status === 'rejected' ? data.rejectionReason || data.note : data.note) || '';
+
+    const subject = isIT
+      ? `GoEatOne Home Chef (${data.reference}): ${stageLabel}`
+      : `GoEatOne Home Chef (${data.reference}): ${stageLabel}`;
+
+    const htmlContent = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #E5E7EB;">
+        <div style="background-color: #0F3D26; padding: 28px 24px; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.4px;">GoEat<span style="color: #FFB800;">One</span></h1>
+          <p style="color: #D1FAE5; margin: 6px 0 0 0; font-size: 13px; font-weight: 600;">${isIT ? 'Programma Home Chef' : 'Home Chef Programme'}</p>
+        </div>
+        <div style="padding: 28px 24px; color: #1F2937;">
+          <div style="margin-bottom: 16px;">
+            <span style="display: inline-block; background-color: ${meta.badgeBg}; color: ${meta.badgeColor}; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 999px;">
+              ${escapeHtml(stageLabel)}
+            </span>
+          </div>
+          <h2 style="margin: 0 0 12px 0; font-size: 20px; color: #111827; line-height: 1.3;">${escapeHtml(headline)}</h2>
+          <p style="font-size: 15px; line-height: 24px; color: #4B5563; margin: 0 0 18px 0;">
+            ${isIT ? 'Ciao' : 'Hi'} <strong>${escapeHtml(data.fullName)}</strong>,<br/><br/>
+            ${escapeHtml(bodyText)}
+          </p>
+          <div style="background-color: #FAF7F2; border: 1px solid #E5E7EB; border-radius: 12px; padding: 16px; margin-bottom: 18px;">
+            <table style="width: 100%; font-size: 13px; border-collapse: collapse;">
+              <tr>
+                <td style="padding: 4px 0; color: #6B7280;">${isIT ? 'Cucina' : 'Kitchen'}</td>
+                <td style="padding: 4px 0; color: #111827; font-weight: 700; text-align: right;">${escapeHtml(data.kitchenName)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0; color: #6B7280;">${isIT ? 'Riferimento' : 'Reference'}</td>
+                <td style="padding: 4px 0; color: #0F3D26; font-weight: 700; text-align: right;">${escapeHtml(data.reference)}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0; color: #6B7280;">${isIT ? 'Stato attuale' : 'Current Stage'}</td>
+                <td style="padding: 4px 0; color: #111827; font-weight: 700; text-align: right;">${escapeHtml(stageLabel)}</td>
+              </tr>
+            </table>
+          </div>
+          ${
+            noteText.trim()
+              ? `<div style="background-color: ${data.status === 'rejected' ? '#FFF1F2' : '#F0FDF4'}; border: 1px solid ${data.status === 'rejected' ? '#FECDD3' : '#BBF7D0'}; border-radius: 12px; padding: 14px 16px; margin-bottom: 18px;">
+                  <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: ${data.status === 'rejected' ? '#9F1239' : '#166534'};">${isIT ? 'Nota del team GoEatOne' : 'Message from the GoEatOne Team'}</p>
+                  <p style="margin: 0; font-size: 14px; line-height: 21px; color: #1F2937;">${escapeHtml(noteText)}</p>
+                </div>`
+              : ''
+          }
+          <p style="font-size: 13px; line-height: 20px; color: #6B7280; margin: 20px 0 0 0;">
+            ${isIT ? 'Hai domande? Rispondi a questa email o scrivi a support@goeatone.com.' : 'Questions? Simply reply to this email or contact us at support@goeatone.com.'}
+          </p>
+        </div>
+        <div style="background-color: #F9FAFB; padding: 16px 24px; text-align: center; border-top: 1px solid #E5E7EB;">
+          <p style="margin: 0; font-size: 12px; color: #6B7280;">© ${new Date().getFullYear()} GoEatOne. All rights reserved.</p>
+        </div>
+      </div>
+    `;
+
+    this.sendEmail(to, subject, htmlContent, 'partners').catch((err) =>
+      logger.error(`Background Home Chef status email failed to ${to}:`, err?.message || err)
+    );
+  }
+
+  /**
    * Sends a security alert notification when settlement bank details are modified
    */
   public async sendBankUpdateSecurityAlert(
