@@ -1,39 +1,74 @@
 <%
-  var bName = (typeof businessName !== 'undefined' && businessName) ? businessName : ((typeof restaurantName !== 'undefined' && restaurantName) ? restaurantName : ((typeof partnerName !== 'undefined' && partnerName) ? partnerName : 'Partner'));
-  var isFounding = (typeof isFoundingPartner !== 'undefined') ? isFoundingPartner : true;
-  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl) ? logoUrl : 'https://go-eat-webapp.vercel.app/images/goeatone_logo_dark.jpg';
-  var badgeUrl = (typeof badgeUrl !== 'undefined' && badgeUrl) ? badgeUrl : 'https://go-eat-webapp.vercel.app/images/founding_partner_badge.jpg';
-  var claimUrl = (typeof claimUrl !== 'undefined' && claimUrl) ? claimUrl : ((typeof loginUrl !== 'undefined' && loginUrl) ? loginUrl : 'https://go-eat-webapp.vercel.app/partners/claim-profile');
-  var optOutLink = (typeof optOutUrl !== 'undefined' && optOutUrl) ? optOutUrl : 'https://go-eat-webapp.vercel.app/partners/opt-out';
+  var rawLocale = (typeof locale !== 'undefined' && locale) ? String(locale).toUpperCase() : '';
+  var rawCountry = ((typeof countryCode !== 'undefined' && countryCode) ? String(countryCode) : ((typeof country !== 'undefined' && country) ? String(country) : '')).toLowerCase();
+  var rawAddr = (typeof businessAddress !== 'undefined' && businessAddress) ? String(businessAddress).toLowerCase() : '';
+  var resolvedLocale = rawLocale;
+  if (!resolvedLocale) {
+    if (rawCountry.indexOf('it') !== -1 || rawAddr.indexOf('italy') !== -1 || rawAddr.indexOf('italia') !== -1) {
+      resolvedLocale = 'IT';
+    } else if (rawCountry.indexOf('ng') !== -1 || rawCountry.indexOf('nigeria') !== -1 || rawAddr.indexOf('nigeria') !== -1 || rawAddr.indexOf('lagos') !== -1) {
+      resolvedLocale = 'NG';
+    } else {
+      resolvedLocale = 'UK';
+    }
+  }
+
+  var isIT = resolvedLocale === 'IT';
+  var isNG = resolvedLocale === 'NG';
+
+  var firstName = (typeof ownerName !== 'undefined' && ownerName) ? String(ownerName).trim() : ((typeof partnerName !== 'undefined' && partnerName) ? String(partnerName).trim() : 'Partner');
+  var bName = (typeof businessName !== 'undefined' && businessName) ? String(businessName).trim() : ((typeof restaurantName !== 'undefined' && restaurantName) ? String(restaurantName).trim() : (isIT ? 'La tua attività' : 'Your Business'));
+  var bCategory = (typeof businessType !== 'undefined' && businessType) ? String(businessType).trim() : ((typeof outletType !== 'undefined' && outletType) ? String(outletType).trim() : 'Restaurant');
+  var bAddress = (typeof businessAddress !== 'undefined' && businessAddress) ? String(businessAddress).trim() : '';
+  var code = (typeof claimCode !== 'undefined' && claimCode) ? String(claimCode).trim() : '';
+  var logoUrl = (typeof logoUrl !== 'undefined' && logoUrl)
+    ? logoUrl
+    : ((typeof serverBaseUrl !== 'undefined' && serverBaseUrl)
+      ? (serverBaseUrl + '/email-assets/goeatone_logo_dark.jpg')
+      : 'https://api.goeatone.com/email-assets/goeatone_logo_dark.jpg');
+  var claimHref = (typeof claimUrl !== 'undefined' && claimUrl) ? claimUrl : ((typeof loginUrl !== 'undefined' && loginUrl) ? loginUrl : 'https://goeatone.com/partners/claim-profile');
+  var declineHref = (typeof optOutUrl !== 'undefined' && optOutUrl) ? optOutUrl : 'https://goeatone.com/partners/opt-out';
+  var subHref = (typeof subscriptionUrl !== 'undefined' && subscriptionUrl)
+    ? subscriptionUrl
+    : (isIT ? 'https://goeatone.com/it/subscriptions' : isNG ? 'https://goeatone.com/ng/subscriptions' : 'https://goeatone.com/uk/subscriptions');
+  var feeHref = (typeof feesUrl !== 'undefined' && feesUrl)
+    ? feesUrl
+    : (isIT ? 'https://goeatone.com/it/fees' : isNG ? 'https://goeatone.com/ng/fees' : 'https://goeatone.com/uk/fees');
+
+  var networkLabel = isIT ? 'ITALIA · RETE PARTNER' : isNG ? 'NIGERIA · PARTNER NETWORK' : 'UNITED KINGDOM · PARTNER NETWORK';
+  var brandMarket = isIT ? 'GoEatOne Italia' : isNG ? 'GoEatOne Nigeria' : 'GoEatOne UK';
+  var pageTitle = isIT
+    ? 'GoEatOne Italia – Invito a diventare partner'
+    : isNG
+    ? 'GoEatOne Nigeria – Partner invitation'
+    : 'GoEatOne UK – Partner invitation';
 %>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<%= isIT ? 'it' : 'en' %>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>GoEatOne – <%= isFounding ? 'Founding Partner Onboarding' : 'Partner Onboarding' %></title>
+  <title><%= pageTitle %></title>
   <style>
-    body { margin:0; padding:0; background:#f3f6f3; font-family:Arial,Helvetica,sans-serif; -webkit-text-size-adjust:100%; }
+    body { margin:0; padding:0; background:#f3f6f4; font-family:Arial,Helvetica,sans-serif; -webkit-text-size-adjust:100%; }
     table { border-collapse:collapse; }
     img { border:0; display:block; height:auto; }
     p { margin:0 0 14px; }
     @media screen and (max-width:640px) {
       .container { width:100%!important; }
       .pad { padding:24px 20px!important; }
-      .hero-title { font-size:26px!important; }
-      .badge-img { width:130px!important; }
+      .hero-title { font-size:25px!important; }
       .logo-img { width:100%!important; max-width:100%!important; }
     }
   </style>
 </head>
-<body style="margin:0;padding:0;background:#f3f6f3;font-family:Arial,Helvetica,sans-serif;color:#173c2c;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Your GoEatOne partner profile is ready for activation. Claim your business profile to get started.</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f3">
+<body style="margin:0;padding:0;background:#f3f6f4;font-family:Arial,Helvetica,sans-serif;color:#24352e;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f4">
   <tr>
-    <td align="center" style="padding:32px 12px">
+    <td align="center" style="padding:24px 10px">
       <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.06);">
-        <!-- Top Dark Banner with GoEatOne Logo -->
+        <!-- Preserved GoEatOne Header Banner -->
         <tr>
           <td align="center" style="background:#004024;padding:0;line-height:0;font-size:0">
             <img class="logo-img" src="<%= logoUrl %>" alt="GoEatOne – One App. Every Craving." width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0">
@@ -44,85 +79,167 @@
           <td style="height:6px;background:#ffc629;font-size:0;line-height:0">&nbsp;</td>
         </tr>
 
-        <!-- Concise Headline & Intro -->
+        <!-- Client Localized Invitation Body -->
         <tr>
-          <td class="pad" style="padding:34px 40px 14px">
-            <p style="margin:0 0 8px;color:#997000;font-size:11.5px;letter-spacing:1.8px;font-weight:bold;text-transform:uppercase">
-              GoEatOne · <%= isFounding ? 'Founding Partner' : 'Partner Onboarding' %>
-            </p>
-            <h1 class="hero-title" style="margin:0 0 14px;font-size:28px;line-height:1.2;color:#06462f;letter-spacing:-0.4px">
-              Your Partner Profile is Ready.
+          <td class="pad" style="padding:32px 36px 28px;">
+            <div style="font-size:11px;letter-spacing:1.2px;color:#47675a;font-weight:bold;text-transform:uppercase;margin-bottom:6px;">
+              <%= networkLabel %>
+            </div>
+            <div style="font-size:12px;letter-spacing:1px;color:#47675a;font-weight:bold;text-transform:uppercase;">
+              <%= isIT ? 'INVITO AL PROGRAMMA PARTNER FONDATORI' : 'FOUNDING PARTNER INVITATION' %>
+            </div>
+
+            <h1 class="hero-title" style="font-size:29px;line-height:1.2;color:#064b36;margin:12px 0 18px;font-weight:bold;">
+              <% if (isIT) { %>
+                Fai crescere la tua attività.<br>Trattieni di più dei tuoi guadagni.
+              <% } else { %>
+                Grow your business.<br>Keep more of your earnings.
+              <% } %>
             </h1>
-            <p style="font-size:15px;line-height:1.65;color:#40564b">
-              Hi <strong><%= bName %></strong>,
-            </p>
-            <p style="font-size:14.5px;line-height:1.65;color:#40564b;margin-bottom:6px">
-              Your GoEatOne partner profile has been approved and is ready for activation. Claim your profile below to set up your menu, operating hours, and start receiving orders.
-            </p>
-          </td>
-        </tr>
 
-        <!-- Primary CTA -->
-        <tr>
-          <td class="pad" style="padding:6px 40px 26px;text-align:center">
-            <a href="<%= claimUrl %>" target="_blank" style="display:inline-block;padding:14px 36px;background:#06462f;color:#ffffff;font-size:14.5px;font-weight:bold;text-decoration:none;border-radius:30px;box-shadow:0 4px 14px rgba(6,70,47,0.25);">
-              Claim &amp; Activate Profile &rarr;
-            </a>
-          </td>
-        </tr>
+            <p style="font-size:16px;line-height:1.6;color:#24352e;">
+              <%= isIT ? 'Ciao' : 'Hello' %> <%= firstName %>,
+            </p>
 
-        <% if (isFounding) { %>
-        <!-- Founding Partner Offer Banner with Badge Inside Container -->
-        <tr>
-          <td class="pad" style="padding:0 40px 28px">
-            <table role="presentation" width="100%" style="background:#004b32;border-radius:14px;overflow:hidden">
+            <p style="font-size:16px;line-height:1.6;color:#24352e;">
+              <% if (isIT) { %>
+                Abbiamo riservato un profilo aziendale per <strong><%= bName %></strong> su <%= brandMarket %>. Entra nella nostra rete e raggiungi nuovi clienti.
+              <% } else { %>
+                We have reserved a business profile for <strong><%= bName %></strong> on <%= brandMarket %>. Join our growing network and reach more customers.
+              <% } %>
+            </p>
+
+            <!-- 0% / 12% Commission Box -->
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef5f0;border-radius:10px;margin:18px 0 24px;">
               <tr>
-                <td style="padding:26px 24px;text-align:center">
-                  <div style="margin:0 auto 14px;text-align:center">
-                    <img class="badge-img" src="<%= badgeUrl %>" alt="GoEatOne Founding Partner" width="140" style="width:140px;max-width:55%;height:auto;border:0;margin:0 auto;border-radius:10px;">
-                  </div>
-                  <div style="color:#ffd34b;font-size:11.5px;font-weight:bold;letter-spacing:1.6px;text-transform:uppercase">Founding Partner Privilege</div>
-                  <div style="font-size:32px;font-weight:800;line-height:1.15;color:#fff;margin:8px 0">3 MONTHS<br><span style="color:#ffd34b">0% COMMISSION</span></div>
-                  <div style="font-size:13.5px;line-height:1.5;color:#e2efe7;max-width:400px;margin:0 auto">on all eligible marketplace sales for your first 3 months</div>
+                <td width="50%" align="center" style="padding:22px 8px;border-right:1px solid #d5e3da;">
+                  <div style="font-size:40px;font-weight:bold;color:#064b36;line-height:1.1;">0%</div>
+                  <strong style="display:block;margin-top:6px;color:#24352e;"><%= isIT ? 'Primi 3 mesi' : 'First 3 months' %></strong>
+                  <div style="font-size:13px;color:#47675a;margin-top:4px;"><%= isIT ? 'Senza commissioni' : 'Commission-free' %></div>
+                </td>
+                <td width="50%" align="center" style="padding:22px 8px;">
+                  <div style="font-size:40px;font-weight:bold;color:#064b36;line-height:1.1;">12%</div>
+                  <strong style="display:block;margin-top:6px;color:#24352e;"><%= isIT ? 'Successivamente' : 'Thereafter' %></strong>
+                  <div style="font-size:13px;color:#47675a;margin-top:4px;"><%= isIT ? 'Commissione standard' : 'Standard commission' %></div>
                 </td>
               </tr>
             </table>
-          </td>
-        </tr>
-        <% } %>
 
-        <!-- Warm Sign-off -->
-        <tr>
-          <td class="pad" style="padding:0 40px 30px">
-            <p style="font-size:14px;line-height:1.65;color:#40564b;margin:0">
-              Warm regards,<br>
-              <strong>GoEatOne Partner Onboarding Team</strong>
+            <!-- Subscription Option -->
+            <h2 style="font-size:18px;color:#064b36;margin:20px 0 8px;">
+              <%= isIT ? 'Preferisci un abbonamento?' : 'Prefer a subscription?' %>
+            </h2>
+            <p style="font-size:15px;line-height:1.6;margin:0 0 12px;color:#24352e;">
+              <% if (isIT) { %>
+                Scegli un abbonamento in base al volume dei tuoi ordini e approfitta di zero commissioni sugli ordini inclusi nel piano. Nessun abbonamento obbligatorio.
+              <% } else { %>
+                Choose an optional subscription based on your order volume and enjoy zero commission on orders included in your plan. No mandatory subscription.
+              <% } %>
+            </p>
+            <p style="font-size:15px;line-height:1.8;margin:0 0 20px;">
+              <a style="color:#064b36;font-weight:bold;" href="<%= subHref %>" target="_blank">
+                <%= isIT ? 'Scopri i piani di abbonamento' : 'Explore subscription plans' %>
+              </a><br>
+              <a style="color:#064b36;font-weight:bold;" href="<%= feeHref %>" target="_blank">
+                <%= isIT ? 'Consulta costi e commissioni' : 'View fees and commission rates' %>
+              </a>
+            </p>
+
+            <hr style="border:0;border-top:1px solid #e0e7e2;margin:24px 0;">
+
+            <!-- Claim Section -->
+            <h2 style="font-size:21px;color:#064b36;margin:0 0 10px;">
+              <%= isIT ? 'Attiva il tuo profilo aziendale' : 'Claim your business profile' %>
+            </h2>
+            <p style="font-size:15px;line-height:1.6;color:#24352e;">
+              <% if (isIT) { %>
+                Utilizza il codice di verifica per attivare il profilo, creare una password e completare la registrazione.
+              <% } else { %>
+                Use your verification code to claim your profile, create a password and complete your registration.
+              <% } %>
+            </p>
+
+            <% if (code) { %>
+            <table role="presentation" width="100%" style="border:1px dashed #739486;border-radius:8px;margin:16px 0;">
+              <tr>
+                <td align="center" style="padding:18px;">
+                  <div style="font-size:12px;color:#47675a;font-weight:bold;">
+                    <%= isIT ? 'IL TUO CODICE DI VERIFICA' : 'YOUR VERIFICATION CODE' %>
+                  </div>
+                  <div style="font-size:32px;letter-spacing:4px;font-weight:bold;color:#064b36;margin:10px 0;font-family:monospace;">
+                    <%= code %>
+                  </div>
+                  <div style="font-size:13px;color:#47675a;">
+                    <%= isIT ? 'Monouso · Valido per 48 ore' : 'Single-use · Valid for 48 hours' %>
+                  </div>
+                </td>
+              </tr>
+            </table>
+            <% } %>
+
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+              <tr>
+                <td align="center" style="padding:18px 0 22px;">
+                  <a href="<%= claimHref %>" target="_blank" style="display:inline-block;background:#064b36;color:#ffffff;text-decoration:none;font-size:16px;font-weight:bold;padding:16px 30px;border-radius:8px;">
+                    <%= isIT ? 'Attiva il mio profilo' : 'Claim My Business Profile' %> &rarr;
+                  </a>
+                </td>
+              </tr>
+            </table>
+
+            <p style="font-size:14px;line-height:1.6;color:#24352e;">
+              <strong><%= bName %></strong><br>
+              <%= bCategory %><%= bAddress ? ' · ' + bAddress : '' %>
+            </p>
+            <p style="font-size:14px;line-height:1.6;color:#24352e;">
+              <% if (isIT) { %>
+                Completa la registrazione e invia i documenti richiesti. Il nostro team cercherà di esaminare la tua richiesta entro 24–48 ore.
+              <% } else { %>
+                Complete your registration and submit your verification documents. Our team aims to review your application within 24–48 hours.
+              <% } %>
+            </p>
+            <p style="font-size:14px;line-height:1.6;color:#24352e;margin-bottom:0;">
+              <%= brandMarket %><br>
+              <strong><%= isIT ? 'Un’app. Per ogni voglia.' : 'One App. Every Craving.' %></strong>
             </p>
           </td>
         </tr>
 
-        <!-- Footer -->
+        <!-- Disclaimer & Opt-Out -->
         <tr>
-          <td style="background:#06462f;padding:28px 36px;text-align:center">
-            <div style="font-size:17px;font-weight:bold;color:#fff">GoEatOne</div>
-            <div style="font-size:12px;color:#f9cd4e;margin-top:6px">One App. Every Craving. Delivered Fresh &amp; Fast.</div>
-            <div style="color:#e4eee7;font-size:12.5px;margin-top:12px">
-              <a href="https://goeatone.com" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600">Website</a> •
-              <a href="https://goeatone.com/privacy-policy" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600">Privacy Policy</a> •
-              <a href="https://goeatone.com/terms" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600">Terms</a> •
-              <a href="mailto:support@goeatone.com" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600">Support</a>
+          <td style="background:#f6f8f6;padding:20px 36px;font-size:12px;line-height:1.7;color:#52665b;">
+            <% if (isIT) { %>
+              Offerta soggetta ai requisiti di idoneità e alle condizioni per i partner. Possono essere applicati costi di consegna e altri costi.<br><br>
+              Non è la tua attività o non sei interessato?
+              <a href="<%= declineHref %>" target="_blank" style="color:#064b36;font-weight:bold;">
+                Rifiuta l’invito e richiedi la rimozione del profilo
+              </a>.
+            <% } else { %>
+              Offer subject to eligibility and partner terms. Delivery and other applicable fees may apply.<br><br>
+              Not your business or not interested?
+              <a href="<%= declineHref %>" target="_blank" style="color:#064b36;font-weight:bold;">
+                Decline invitation and request profile removal
+              </a>.
+            <% } %>
+          </td>
+        </tr>
+
+        <!-- Preserved Brand Footer -->
+        <tr>
+          <td style="background:#06462f;padding:24px 36px;text-align:center;">
+            <div style="font-size:16px;font-weight:bold;color:#fff;">GoEatOne</div>
+            <div style="font-size:12px;color:#f9cd4e;margin-top:5px;">
+              <%= isIT ? 'Un’app. Per ogni voglia.' : 'One App. Every Craving. Delivered Fresh & Fast.' %>
             </div>
-            <div style="color:#b9d1c3;font-size:11px;line-height:1.6;margin-top:15px">
-              &copy; <%= typeof year !== 'undefined' ? year : 2026 %> GoEatOne. All rights reserved.<br>
-              <strong style="color:#d4e8dc">GoEatOne</strong><br>
+            <div style="color:#e4eee7;font-size:12px;margin-top:10px;">
+              <a href="https://goeatone.com" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600;">Website</a> •
+              <a href="https://goeatone.com/privacy-policy" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600;">Privacy Policy</a> •
+              <a href="https://goeatone.com/terms" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600;">Terms</a> •
+              <a href="mailto:support@goeatone.com" style="color:#ffc629;text-decoration:none;margin:0 8px;font-weight:600;">Support</a>
+            </div>
+            <div style="color:#b9d1c3;font-size:11px;line-height:1.6;margin-top:12px;">
+              &copy; <%= typeof year !== 'undefined' ? year : 2027 %> GoEatOne. All rights reserved.<br>
               71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom
-            </div>
-            <!-- Opt-out Link (Smaller) -->
-            <div style="margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);font-size:10.5px;color:#9cb8a7">
-              Do not wish to have your restaurant listed on GoEatOne? 
-              <a href="<%= optOutLink %>" target="_blank" style="color:#fca5a5;text-decoration:underline;font-weight:600">
-                Decline invitation &amp; request profile removal
-              </a>
             </div>
           </td>
         </tr>

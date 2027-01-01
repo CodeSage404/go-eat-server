@@ -96,17 +96,24 @@ class EmailService {
    * any 'cid:goeat_<asset>' references are resolved to the server's public '/email-assets' URL.
    */
   private prepareHtmlForHttpApi(html: string): string {
-    const cloudCdnBase = 'https://res.cloudinary.com/dqtjja88b/image/upload/v1793280551/go_eat_email';
+    const serverBase = (
+      process.env.API_PUBLIC_URL ||
+      process.env.PUBLIC_API_URL ||
+      process.env.APP_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      'https://api.goeatone.com'
+    ).replace(/\/$/, '');
+    const assetsBaseUrl = `${serverBase}/email-assets`;
     const assetsDir = this.getAssetsDir();
 
     return html.replace(/cid:goeat_([a-zA-Z0-9_-]+)/g, (_match, assetName) => {
       const exts = ['.jpg', '.png', '.jpeg', '.svg', '.webp'];
       for (const ext of exts) {
         if (fs.existsSync(path.join(assetsDir, `${assetName}${ext}`))) {
-          return `${cloudCdnBase}/${assetName}${ext}`;
+          return `${assetsBaseUrl}/${assetName}${ext}`;
         }
       }
-      return `${cloudCdnBase}/${assetName}.png`;
+      return `${assetsBaseUrl}/${assetName}.png`;
     });
   }
 
@@ -422,6 +429,31 @@ class EmailService {
       .catch(err => logger.error(`Background courier correction email failed to ${email}:`, err?.message || err));
   }
 
+  private resolvePartnerEmailLocale(country?: string, address?: string): 'IT' | 'NG' | 'UK' {
+    const combined = `${country || ''} ${address || ''}`.toLowerCase();
+    if (
+      combined.includes('italy') ||
+      combined.includes('italia') ||
+      /\b(it|ita)\b/.test(combined) ||
+      combined.includes('roma') ||
+      combined.includes('rome') ||
+      combined.includes('milano') ||
+      combined.includes('milan')
+    ) {
+      return 'IT';
+    }
+    if (
+      combined.includes('nigeria') ||
+      /\b(ng|nga)\b/.test(combined) ||
+      combined.includes('lagos') ||
+      combined.includes('abuja') ||
+      combined.includes('enugu')
+    ) {
+      return 'NG';
+    }
+    return 'UK';
+  }
+
   /**
    * Sends partner merchant application acknowledgement email to claim provisional business profile
    */
@@ -439,21 +471,36 @@ class EmailService {
       optOutUrl?: string;
       loginUrl?: string;
       country?: string;
+      countryCode?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
+    const webBaseUrl = (process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com').replace(/\/$/, '');
+    const locale = this.resolvePartnerEmailLocale(data.countryCode || data.country, data.businessAddress);
+    const regionSlug = locale === 'IT' ? 'it' : locale === 'NG' ? 'ng' : 'uk';
     const claimUrl = data.claimUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}&code=${encodeURIComponent(data.claimCode || '')}`;
     const optOutUrl = data.optOutUrl || `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(email)}`;
+    const subscriptionUrl = `${webBaseUrl}/${regionSlug}/subscriptions`;
+    const feesUrl = `${webBaseUrl}/${regionSlug}/fees`;
+
+    const subject =
+      locale === 'IT'
+        ? 'GoEatOne Italia – Invito a diventare partner'
+        : locale === 'NG'
+        ? 'GoEatOne Nigeria – Partner invitation'
+        : 'GoEatOne UK – Partner invitation';
 
     const htmlContent = renderTemplate('PARTNER_APPLICATION_RECEIVED', {
       ...data,
+      locale,
       claimCode: data.claimCode || '',
       claimUrl,
       optOutUrl,
+      subscriptionUrl,
+      feesUrl,
       loginUrl: data.loginUrl || `${webBaseUrl}/partners/claim-profile`,
     });
     try {
-      await this.sendEmail(email, 'Claim Your Provisional Business Profile on GoEatOne', htmlContent, 'partners');
+      await this.sendEmail(email, subject, htmlContent, 'partners');
     } catch (err: any) {
       logger.error(`Partner application received email failed to ${email}:`, err?.message || err);
     }
@@ -502,28 +549,50 @@ class EmailService {
       phone?: string;
       email: string;
       country?: string;
+      countryCode?: string;
+      claimCode?: string;
       isFoundingPartner?: boolean;
       loginUrl?: string;
       optOutUrl?: string;
     }
   ): Promise<void> {
-    const webBaseUrl = process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com';
-    const claimTargetUrl = data.loginUrl || `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}`;
+    const webBaseUrl = (process.env.CLIENT_URL || process.env.WEB_APP_URL || 'https://goeatone.com').replace(/\/$/, '');
+    const addressStr =
+      data.businessAddress ||
+      (typeof data.address === 'string'
+        ? data.address
+        : data.address
+        ? [data.address.street, data.address.city, data.address.state, data.address.country].filter(Boolean).join(', ')
+        : '');
+    const locale = this.resolvePartnerEmailLocale(data.countryCode || data.country, addressStr);
+    const regionSlug = locale === 'IT' ? 'it' : locale === 'NG' ? 'ng' : 'uk';
+    const claimTargetUrl =
+      data.loginUrl ||
+      `${webBaseUrl}/partners/claim-profile?email=${encodeURIComponent(email)}${data.claimCode ? `&code=${encodeURIComponent(data.claimCode)}` : ''}`;
+    const subscriptionUrl = `${webBaseUrl}/${regionSlug}/subscriptions`;
+    const feesUrl = `${webBaseUrl}/${regionSlug}/fees`;
+
+    const subject =
+      locale === 'IT'
+        ? 'GoEatOne Italia – Invito a diventare partner'
+        : locale === 'NG'
+        ? 'GoEatOne Nigeria – Partner invitation'
+        : 'GoEatOne UK – Partner invitation';
+
     const htmlContent = renderTemplate('WELCOME_PARTNER', {
       ...data,
+      locale,
+      businessAddress: addressStr,
       isFoundingPartner: data.isFoundingPartner !== false,
       claimUrl: claimTargetUrl,
       loginUrl: claimTargetUrl,
+      subscriptionUrl,
+      feesUrl,
       optOutUrl: data.optOutUrl || `${webBaseUrl}/partners/opt-out?email=${encodeURIComponent(email)}`,
     });
     try {
-      await this.sendEmail(
-        email,
-        "We've given your business a head start — GoEatOne Founding Partner Onboarding",
-        htmlContent,
-        'partners'
-      );
-      logger.info(`📧 Founding partner onboarding email dispatched to ${email}`);
+      await this.sendEmail(email, subject, htmlContent, 'partners');
+      logger.info(`📧 Founding partner onboarding email (${locale}) dispatched to ${email}`);
     } catch (err: any) {
       logger.error(`Founding partner onboarding email failed to ${email}:`, err?.message || err);
     }

@@ -96,10 +96,12 @@ export const saveFileLocally = async (
   await fs.promises.writeFile(filePath, file.buffer);
 
   const baseUrl =
+    process.env.API_PUBLIC_URL ||
+    process.env.PUBLIC_API_URL ||
     process.env.APP_URL ||
     process.env.RENDER_EXTERNAL_URL ||
-    (req ? `${req.protocol}://${req.get('host')}` : '');
-  const secureUrl = baseUrl ? `${baseUrl.replace(/\/$/, '')}/uploads/${filename}` : `/uploads/${filename}`;
+    (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
+  const secureUrl = `${baseUrl.replace(/\/$/, '')}/uploads/${filename}`;
 
   return {
     secure_url: secureUrl,

@@ -61,9 +61,13 @@ function renderTemplate(templateName, data) {
             throw err;
         }
     };
-    const cloudCdnBase = 'https://res.cloudinary.com/dqtjja88b/image/upload/go_eat_email';
-    const serverBaseUrl = (process.env.RENDER_EXTERNAL_URL || process.env.SERVER_BASE_URL || 'https://api.goeatone.com').replace(/\/$/, '');
-    const emailAssetsUrl = cloudCdnBase;
+    const serverBaseUrl = (process.env.API_PUBLIC_URL ||
+        process.env.PUBLIC_API_URL ||
+        process.env.APP_URL ||
+        process.env.RENDER_EXTERNAL_URL ||
+        process.env.SERVER_BASE_URL ||
+        'https://api.goeatone.com').replace(/\/$/, '');
+    const emailAssetsUrl = `${serverBaseUrl}/email-assets`;
     // Master component metadata defaults for templates
     const templateHeroMeta = {
         'welcome-user': {

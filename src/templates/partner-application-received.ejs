@@ -1,112 +1,187 @@
-<!-- Partner Application Received Pill -->
-<div style="text-align: center; margin: 12px 0 16px;">
-  <span style="display: inline-block; padding: 6px 16px; background-color: #eef7f0; border: 1px solid #cce5d4; border-radius: 20px; font-size: 11.5px; font-weight: 700; color: #06462f; letter-spacing: 0.8px; text-transform: uppercase;">
-    Provisional Partner Profile Reserved
-  </span>
+<%
+  var rawLocale = (typeof locale !== 'undefined' && locale) ? String(locale).toUpperCase() : '';
+  var rawCountry = ((typeof countryCode !== 'undefined' && countryCode) ? String(countryCode) : ((typeof country !== 'undefined' && country) ? String(country) : '')).toLowerCase();
+  var rawAddr = (typeof businessAddress !== 'undefined' && businessAddress) ? String(businessAddress).toLowerCase() : '';
+  var resolvedLocale = rawLocale;
+  if (!resolvedLocale) {
+    if (rawCountry.indexOf('it') !== -1 || rawAddr.indexOf('italy') !== -1 || rawAddr.indexOf('italia') !== -1) {
+      resolvedLocale = 'IT';
+    } else if (rawCountry.indexOf('ng') !== -1 || rawCountry.indexOf('nigeria') !== -1 || rawAddr.indexOf('nigeria') !== -1 || rawAddr.indexOf('lagos') !== -1) {
+      resolvedLocale = 'NG';
+    } else {
+      resolvedLocale = 'UK';
+    }
+  }
+
+  var isIT = resolvedLocale === 'IT';
+  var isNG = resolvedLocale === 'NG';
+
+  var firstName = (typeof ownerName !== 'undefined' && ownerName) ? String(ownerName).trim() : (isIT ? 'Partner' : 'Partner');
+  var bName = (typeof businessName !== 'undefined' && businessName) ? String(businessName).trim() : (isIT ? 'La tua attività' : 'Your Business');
+  var bCategory = (typeof businessType !== 'undefined' && businessType) ? String(businessType).trim() : 'Restaurant';
+  var bAddress = (typeof businessAddress !== 'undefined' && businessAddress) ? String(businessAddress).trim() : '';
+  var code = (typeof claimCode !== 'undefined' && claimCode) ? String(claimCode).trim() : '';
+  var claimHref = (typeof claimUrl !== 'undefined' && claimUrl) ? claimUrl : 'https://goeatone.com/partners/claim-profile';
+  var declineHref = (typeof optOutUrl !== 'undefined' && optOutUrl) ? optOutUrl : 'https://goeatone.com/partners/opt-out';
+  var subHref = (typeof subscriptionUrl !== 'undefined' && subscriptionUrl)
+    ? subscriptionUrl
+    : (isIT ? 'https://goeatone.com/it/subscriptions' : isNG ? 'https://goeatone.com/ng/subscriptions' : 'https://goeatone.com/uk/subscriptions');
+  var feeHref = (typeof feesUrl !== 'undefined' && feesUrl)
+    ? feesUrl
+    : (isIT ? 'https://goeatone.com/it/fees' : isNG ? 'https://goeatone.com/ng/fees' : 'https://goeatone.com/uk/fees');
+
+  var networkLabel = isIT ? 'ITALIA · RETE PARTNER' : isNG ? 'NIGERIA · PARTNER NETWORK' : 'UNITED KINGDOM · PARTNER NETWORK';
+  var brandMarket = isIT ? 'GoEatOne Italia' : isNG ? 'GoEatOne Nigeria' : 'GoEatOne UK';
+%>
+
+<!-- Market Network Eyebrow -->
+<div style="font-size: 11px; letter-spacing: 1.2px; color: #47675a; font-weight: bold; text-transform: uppercase; margin-bottom: 6px;">
+  <%= networkLabel %>
+</div>
+<div style="font-size: 12px; letter-spacing: 1px; color: #47675a; font-weight: bold; text-transform: uppercase;">
+  <%= isIT ? 'INVITO AL PROGRAMMA PARTNER FONDATORI' : 'FOUNDING PARTNER INVITATION' %>
 </div>
 
-<!-- Title & Accent Bar -->
-<div style="text-align: center;">
-  <h1 style="margin: 0; font-size: 24px; font-weight: 800; color: #06462f; letter-spacing: -0.3px;">
-    Claim Your Provisional Business Profile
-  </h1>
-  <div style="width: 44px; height: 3px; background-color: #ffc629; border-radius: 2px; margin: 10px auto 18px;"></div>
-</div>
+<h1 style="font-size: 28px; line-height: 1.2; color: #064b36; margin: 12px 0 18px; font-weight: bold;">
+  <% if (isIT) { %>
+    Fai crescere la tua attività.<br>Trattieni di più dei tuoi guadagni.
+  <% } else { %>
+    Grow your business.<br>Keep more of your earnings.
+  <% } %>
+</h1>
 
-<!-- Greeting & Message -->
-<div style="text-align: center; max-width: 480px; margin: 0 auto 24px;">
-  <p style="font-size: 14px; font-weight: 700; color: #1F2937; margin: 0 0 8px;">
-    Hello <%= typeof ownerName !== 'undefined' && ownerName ? ownerName : 'Valued Partner' %>,
-  </p>
-  <p style="font-size: 13px; line-height: 1.6; color: #4B5563; margin: 0;">
-    A provisional merchant profile has been initialized for <strong><%= typeof businessName !== 'undefined' ? businessName : 'Your Business' %></strong> on the GoEatOne Partner Network.
-  </p>
-</div>
+<p style="font-size: 15.5px; line-height: 1.6; color: #24352e; margin: 0 0 14px;">
+  <%= isIT ? 'Ciao' : 'Hello' %> <%= firstName %>,
+</p>
 
-<!-- Claim Your Provisional Business Profile Card -->
-<div style="background-color: #f5f8f5; border: 1px solid #deebe3; border-left: 4px solid #ffc629; border-radius: 12px; padding: 22px 24px; max-width: 480px; margin: 0 auto 24px; text-align: left;">
-  <div style="font-size: 12px; font-weight: 800; color: #06462f; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px;">
-    Claim Your Provisional Business Profile
-  </div>
-  <p style="font-size: 12.5px; line-height: 1.6; color: #40564b; margin: 0 0 16px;">
-    To protect your business and comply with UK security standards, we never transmit passwords via email. Use your secure, single-use verification code below to claim your store, set your confidential password, and complete your partner setup.
-  </p>
+<p style="font-size: 15.5px; line-height: 1.6; color: #24352e; margin: 0 0 20px;">
+  <% if (isIT) { %>
+    Abbiamo riservato un profilo aziendale per <strong><%= bName %></strong> su <%= brandMarket %>. Entra nella nostra rete e raggiungi nuovi clienti.
+  <% } else { %>
+    We have reserved a business profile for <strong><%= bName %></strong> on <%= brandMarket %>. Join our growing network and reach more customers.
+  <% } %>
+</p>
 
-  <!-- Single-Use Verification Code Box -->
-  <div style="background-color: #ffffff; border: 2px dashed #06462f; border-radius: 10px; padding: 14px; text-align: center; margin-bottom: 16px;">
-    <div style="font-size: 11px; font-weight: 700; color: #557064; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">
-      Single-Use Claim Verification Code
-    </div>
-    <div style="font-size: 26px; font-weight: 900; color: #06462f; letter-spacing: 6px; font-family: monospace;">
-      <%= typeof claimCode !== 'undefined' && claimCode ? claimCode : '------' %>
-    </div>
-    <div style="font-size: 11px; color: #82978d; margin-top: 4px;">
-      Single-use code • Valid for 48 hours
-    </div>
-  </div>
+<!-- 0% / 12% Commission Highlight Table -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background: #eef5f0; border-radius: 10px; margin-bottom: 24px;">
+  <tr>
+    <td width="50%" align="center" style="padding: 22px 8px; border-right: 1px solid #d5e3da;">
+      <div style="font-size: 38px; font-weight: bold; color: #064b36; line-height: 1.1;">0%</div>
+      <strong style="display: block; margin-top: 6px; font-size: 14px; color: #24352e;">
+        <%= isIT ? 'Primi 3 mesi' : 'First 3 months' %>
+      </strong>
+      <div style="font-size: 13px; color: #47675a; margin-top: 4px;">
+        <%= isIT ? 'Senza commissioni' : 'Commission-free' %>
+      </div>
+    </td>
+    <td width="50%" align="center" style="padding: 22px 8px;">
+      <div style="font-size: 38px; font-weight: bold; color: #064b36; line-height: 1.1;">12%</div>
+      <strong style="display: block; margin-top: 6px; font-size: 14px; color: #24352e;">
+        <%= isIT ? 'Successivamente' : 'Thereafter' %>
+      </strong>
+      <div style="font-size: 13px; color: #47675a; margin-top: 4px;">
+        <%= isIT ? 'Commissione standard' : 'Standard commission' %>
+      </div>
+    </td>
+  </tr>
+</table>
 
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px; margin-bottom: 16px;">
-    <tr>
-      <td style="padding: 5px 0; color: #557064; width: 135px; font-weight: 500;">Registered Email:</td>
-      <td style="padding: 5px 0; font-weight: 700; color: #073f2d;"><%= email %></td>
-    </tr>
-    <tr>
-      <td style="padding: 5px 0; color: #557064; font-weight: 500;">Action Required:</td>
-      <td style="padding: 5px 0; font-weight: 600; color: #997000;">Claim Profile &amp; Create Password</td>
-    </tr>
-  </table>
-
-  <div style="text-align: center; margin-top: 14px;">
-    <a href="<%= typeof claimUrl !== 'undefined' && claimUrl ? claimUrl : 'https://go-eat-webapp.vercel.app/partners/claim-profile' %>" target="_blank" style="display: inline-block; padding: 12px 28px; background-color: #06462f; color: #ffffff; font-size: 13.5px; font-weight: 700; text-decoration: none; border-radius: 24px; box-shadow: 0 3px 10px rgba(6,70,47,0.2);">
-      Claim Your Business Profile &rarr;
-    </a>
-  </div>
-</div>
-
-<!-- Outlet Summary Box -->
-<div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 14px; padding: 18px 22px; max-width: 480px; margin: 0 auto 24px; text-align: left;">
-  <div style="font-size: 12px; font-weight: 800; color: #133824; margin-bottom: 12px; border-bottom: 1px solid #E5E7EB; padding-bottom: 8px;">
-    Submitted Outlet Information
-  </div>
-
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size: 13px;">
-    <tr>
-      <td style="padding: 6px 0; color: #6B7280; width: 130px;">Business Name:</td>
-      <td style="padding: 6px 0; font-weight: 700; color: #111827;"><%= businessName %></td>
-    </tr>
-    <tr>
-      <td style="padding: 6px 0; color: #6B7280;">Business Type:</td>
-      <td style="padding: 6px 0; font-weight: 600; color: #111827; text-transform: capitalize;"><%= typeof businessType !== 'undefined' ? businessType : 'Restaurant' %></td>
-    </tr>
-    <tr>
-      <td style="padding: 6px 0; color: #6B7280;">Street Address:</td>
-      <td style="padding: 6px 0; font-weight: 600; color: #374151;"><%= businessAddress %></td>
-    </tr>
-    <tr>
-      <td style="padding: 6px 0; color: #6B7280;">Contact Email:</td>
-      <td style="padding: 6px 0; font-weight: 600; color: #111827;"><%= email %></td>
-    </tr>
-    <tr>
-      <td style="padding: 6px 0; color: #6B7280;">Phone Number:</td>
-      <td style="padding: 6px 0; font-weight: 600; color: #111827;"><%= phoneNumber %></td>
-    </tr>
-  </table>
-</div>
-
-<!-- What Happens Next Section -->
-<div style="background-color: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 14px; padding: 16px 20px; max-width: 480px; margin: 0 auto 16px; text-align: left;">
-  <div style="font-size: 12.5px; font-weight: 800; color: #064E3B; margin-bottom: 4px;">
-    What happens next?
-  </div>
-  <p style="font-size: 12px; color: #047857; line-height: 1.5; margin: 0;">
-    Once you claim your profile, you can configure your store menu and operating schedule. Our compliance team will review your submitted registration and verification documents within <strong>24 to 48 hours</strong> to activate your storefront for customer ordering.
-  </p>
-</div>
-
-<!-- Opt-out & Profile Removal Footer (Smaller) -->
-<div style="text-align: center; max-width: 480px; margin: 24px auto 0; padding-top: 16px; border-top: 1px dashed #deebe3; font-size: 11px; color: #6b8276; line-height: 1.5;">
-  Not your business or do not wish to be listed on GoEatOne?<br>
-  <a href="<%= typeof optOutUrl !== 'undefined' && optOutUrl ? optOutUrl : 'https://go-eat-webapp.vercel.app/partners/opt-out' %>" target="_blank" style="color: #9b2c2c; font-size: 10.5px; font-weight: 600; text-decoration: underline; margin-top: 4px; display: inline-block;">
-    Decline invitation and request profile removal
+<!-- Optional Subscription Section -->
+<h2 style="font-size: 18px; color: #064b36; margin: 22px 0 8px; font-weight: bold;">
+  <%= isIT ? 'Preferisci un abbonamento?' : 'Prefer a subscription?' %>
+</h2>
+<p style="font-size: 15px; line-height: 1.6; color: #24352e; margin: 0 0 12px;">
+  <% if (isIT) { %>
+    Scegli un abbonamento in base al volume dei tuoi ordini e approfitta di zero commissioni sugli ordini inclusi nel piano. Nessun abbonamento obbligatorio.
+  <% } else { %>
+    Choose an optional subscription based on your order volume and enjoy zero commission on orders included in your plan. No mandatory subscription.
+  <% } %>
+</p>
+<p style="font-size: 15px; line-height: 1.8; margin: 0 0 20px;">
+  <a style="color: #064b36; font-weight: bold; text-decoration: underline;" href="<%= subHref %>" target="_blank">
+    <%= isIT ? 'Scopri i piani di abbonamento' : 'Explore subscription plans' %>
+  </a><br>
+  <a style="color: #064b36; font-weight: bold; text-decoration: underline;" href="<%= feeHref %>" target="_blank">
+    <%= isIT ? 'Consulta costi e commissioni' : 'View fees and commission rates' %>
   </a>
+</p>
+
+<hr style="border: 0; border-top: 1px solid #e0e7e2; margin: 24px 0;">
+
+<!-- Claim Your Business Profile -->
+<h2 style="font-size: 21px; color: #064b36; margin: 0 0 10px; font-weight: bold;">
+  <%= isIT ? 'Attiva il tuo profilo aziendale' : 'Claim your business profile' %>
+</h2>
+<p style="font-size: 15px; line-height: 1.6; color: #24352e; margin: 0 0 16px;">
+  <% if (isIT) { %>
+    Utilizza il codice di verifica per attivare il profilo, creare una password e completare la registrazione.
+  <% } else { %>
+    Use your verification code to claim your profile, create a password and complete your registration.
+  <% } %>
+</p>
+
+<!-- Verification Code Box -->
+<% if (code) { %>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border: 1px dashed #739486; border-radius: 8px; margin-bottom: 18px;">
+  <tr>
+    <td align="center" style="padding: 18px;">
+      <div style="font-size: 12px; color: #47675a; font-weight: bold; text-transform: uppercase;">
+        <%= isIT ? 'IL TUO CODICE DI VERIFICA' : 'YOUR VERIFICATION CODE' %>
+      </div>
+      <div style="font-size: 32px; letter-spacing: 4px; font-weight: bold; color: #064b36; margin: 10px 0; font-family: monospace;">
+        <%= code %>
+      </div>
+      <div style="font-size: 13px; color: #47675a;">
+        <%= isIT ? 'Monouso · Valido per 48 ore' : 'Single-use · Valid for 48 hours' %>
+      </div>
+    </td>
+  </tr>
+</table>
+<% } %>
+
+<!-- Primary CTA -->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+  <tr>
+    <td align="center" style="padding: 14px 0 22px;">
+      <a href="<%= claimHref %>" target="_blank" style="display: inline-block; background: #064b36; color: #ffffff; text-decoration: none; font-size: 16px; font-weight: bold; padding: 15px 30px; border-radius: 8px;">
+        <%= isIT ? 'Attiva il mio profilo' : 'Claim My Business Profile' %> &rarr;
+      </a>
+    </td>
+  </tr>
+</table>
+
+<!-- Business Details & Review Notice -->
+<p style="font-size: 14px; line-height: 1.6; color: #24352e; margin: 0 0 12px;">
+  <strong><%= bName %></strong><br>
+  <%= bCategory %><%= bAddress ? ' · ' + bAddress : '' %>
+</p>
+
+<p style="font-size: 14px; line-height: 1.6; color: #24352e; margin: 0 0 16px;">
+  <% if (isIT) { %>
+    Completa la registrazione e invia i documenti richiesti. Il nostro team cercherà di esaminare la tua richiesta entro 24–48 ore.
+  <% } else { %>
+    Complete your registration and submit your verification documents. Our team aims to review your application within 24–48 hours.
+  <% } %>
+</p>
+
+<p style="font-size: 14px; line-height: 1.6; color: #24352e; margin: 0 0 22px;">
+  <%= brandMarket %><br>
+  <strong><%= isIT ? 'Un’app. Per ogni voglia.' : 'One App. Every Craving.' %></strong>
+</p>
+
+<!-- Terms & Decline Link -->
+<div style="background: #f6f8f6; border-radius: 8px; padding: 16px 20px; font-size: 12px; line-height: 1.7; color: #52665b;">
+  <% if (isIT) { %>
+    Offerta soggetta ai requisiti di idoneità e alle condizioni per i partner. Possono essere applicati costi di consegna e altri costi.<br><br>
+    Non è la tua attività o non sei interessato?
+    <a href="<%= declineHref %>" target="_blank" style="color: #064b36; font-weight: bold; text-decoration: underline;">
+      Rifiuta l’invito e richiedi la rimozione del profilo
+    </a>.
+  <% } else { %>
+    Offer subject to eligibility and partner terms. Delivery and other applicable fees may apply.<br><br>
+    Not your business or not interested?
+    <a href="<%= declineHref %>" target="_blank" style="color: #064b36; font-weight: bold; text-decoration: underline;">
+      Decline invitation and request profile removal
+    </a>.
+  <% } %>
 </div>

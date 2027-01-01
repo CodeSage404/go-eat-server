@@ -735,7 +735,7 @@ class OrderService {
                         deliveryAddress: typeof order.deliveryAddress === 'string' ? order.deliveryAddress : (order.deliveryAddress?.street || 'Delivery Address'),
                         courierName: riderUser?.name || 'Samuel',
                         courierPhone: riderUser?.phoneNumber || '',
-                        courierPhoto: riderUser?.profileImage || riderUser?.image || 'https://res.cloudinary.com/dqtjja88b/image/upload/v1792504742/delivery-guard_vdrrxj.png',
+                        courierPhoto: riderUser?.profileImage || riderUser?.image || `${(process.env.API_PUBLIC_URL || 'https://api.goeatone.com').replace(/\/$/, '')}/email-assets/logo.png`,
                         estimatedArrival: '15 mins away',
                     }).catch((err) => logger_1.default.error('Failed to send order picked up email:', err));
                 }

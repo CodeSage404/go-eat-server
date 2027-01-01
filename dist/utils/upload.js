@@ -80,10 +80,12 @@ const saveFileLocally = async (file, req) => {
     const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}-${cleanName}${ext}`;
     const filePath = path_1.default.join(uploadDir, filename);
     await fs_1.default.promises.writeFile(filePath, file.buffer);
-    const baseUrl = process.env.APP_URL ||
+    const baseUrl = process.env.API_PUBLIC_URL ||
+        process.env.PUBLIC_API_URL ||
+        process.env.APP_URL ||
         process.env.RENDER_EXTERNAL_URL ||
-        (req ? `${req.protocol}://${req.get('host')}` : '');
-    const secureUrl = baseUrl ? `${baseUrl.replace(/\/$/, '')}/uploads/${filename}` : `/uploads/${filename}`;
+        (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
+    const secureUrl = `${baseUrl.replace(/\/$/, '')}/uploads/${filename}`;
     return {
         secure_url: secureUrl,
         filename,
