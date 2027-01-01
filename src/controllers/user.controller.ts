@@ -120,7 +120,7 @@ class UserController {
     if (name) updateData.name = name;
     if (email && email.trim() !== '') updateData.email = email.toLowerCase();
     if (incomingPhone && incomingPhone.trim() !== '') updateData.phoneNumber = incomingPhone.trim();
-    if (profileImage) updateData.profileImage = profileImage;
+    if (profileImage !== undefined) updateData.profileImage = profileImage;
     if (vehicleType) updateData.vehicleType = vehicleType;
     if (vehicleNumber !== undefined) updateData.vehicleNumber = vehicleNumber;
     if (country !== undefined || countryCode !== undefined) {

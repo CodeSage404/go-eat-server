@@ -147,7 +147,7 @@ class UserController {
                 updateData.email = email.toLowerCase();
             if (incomingPhone && incomingPhone.trim() !== '')
                 updateData.phoneNumber = incomingPhone.trim();
-            if (profileImage)
+            if (profileImage !== undefined)
                 updateData.profileImage = profileImage;
             if (vehicleType)
                 updateData.vehicleType = vehicleType;
