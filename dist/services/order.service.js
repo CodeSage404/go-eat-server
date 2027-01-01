@@ -1469,6 +1469,17 @@ class OrderService {
             }, { rider: riderId, status: order_model_1.OrderStatus.COURIER_ASSIGNED });
         }
         if (order) {
+            // Notify all connected couriers that this job has been claimed so Rider Rush alert stops immediately
+            try {
+                const ioInstance = (0, io_1.getIO)();
+                if (ioInstance) {
+                    ioInstance.emit('JOB_TAKEN', {
+                        orderId: order._id.toString(),
+                        assignedRiderId: String(riderId),
+                    });
+                }
+            }
+            catch { }
             // Process courier pending earnings
             await settlement_service_1.default.processCourierAssigned(order, riderId);
             const riderUser = order.rider?._id ? order.rider : await user_model_1.default.findById(riderId);

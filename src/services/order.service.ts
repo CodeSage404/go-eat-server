@@ -7,7 +7,7 @@ import Promo from '../models/promo.model';
 import Setting from '../models/setting.model';
 import User, { UserRole, UserStatus } from '../models/user.model';
 import RiderOnboarding from '../models/riderOnboarding.model';
-import { emitToUser } from '../io';
+import { emitToUser, getIO } from '../io';
 import notificationService from './notification.service';
 import settlementService from './settlement.service';
 import paymentService from './payment.service';
@@ -1704,6 +1704,17 @@ class OrderService {
     }
 
     if (order) {
+      // Notify all connected couriers that this job has been claimed so Rider Rush alert stops immediately
+      try {
+        const ioInstance = getIO();
+        if (ioInstance) {
+          ioInstance.emit('JOB_TAKEN', {
+            orderId: order._id.toString(),
+            assignedRiderId: String(riderId),
+          });
+        }
+      } catch {}
+
       // Process courier pending earnings
       await settlementService.processCourierAssigned(order, riderId);
 
