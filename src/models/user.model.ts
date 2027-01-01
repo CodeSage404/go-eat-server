@@ -39,6 +39,8 @@ export interface IUser extends Document {
   appleId?: string;
   isVerified: boolean;
   isOnline: boolean;
+  dateOfBirth?: Date;
+  lastBirthdayEmailYear?: number;
   hasUsedFirstBiteFreeOrder?: boolean;
   riderVerificationStatus?: 'pending' | 'unsubmitted' | 'under_review' | 'action_required' | 'approved' | 'rejected' | 'suspended';
   hasSkippedRiderOnboarding?: boolean;
@@ -385,6 +387,12 @@ const userSchema = new Schema<IUser>(
     ],
     lastInactivityAlertAt: {
       type: Date,
+    },
+    dateOfBirth: {
+      type: Date,
+    },
+    lastBirthdayEmailYear: {
+      type: Number,
     },
     lastPromotionalNotificationAt: {
       type: Date,

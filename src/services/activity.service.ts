@@ -3,6 +3,7 @@ import emailService from './email.service';
 import notificationService from './notification.service';
 import { NotificationType } from '../models/userNotification.model';
 import logger from '../utils/logger';
+import { parseFriendlyDeviceName } from '../utils/deviceMeta.util';
 
 export interface DeviceInfo {
   deviceId?: string;
@@ -66,44 +67,70 @@ class ActivityService {
 
   /**
    * Compares incoming device with the user's known devices.
-   * Returns true if the device is unrecognized / new.
+   * Returns true ONLY if the user has already logged in before on a recorded device
+   * AND the incoming device is genuinely different.
    */
   public isNewDevice(user: IUser, incomingDevice: DeviceInfo): boolean {
     const known = user.knownDevices || [];
     const lastDevice = user.lastLoginDevice;
 
-    // Never trigger a "new device" security alert on a user's very first login
-    // or right after signing up (Mongoose nested subdocs initialize to truthy `{}`).
+    // 1. Never trigger a "new device" security alert on a user's very first login
     if (!user.lastLoginAt) {
       return false;
     }
 
+    // 2. If the account has no prior device history yet (e.g., created before device tracking or via OTP/social signup),
+    // treat this login as establishing their first trusted device rather than alerting.
     const hasRecordedLastDevice = Boolean(
       lastDevice &&
-        (lastDevice.deviceId || lastDevice.userAgent || lastDevice.loggedInAt)
+        (lastDevice.deviceId || lastDevice.userAgent || lastDevice.deviceName || lastDevice.loggedInAt)
     );
 
     if (!hasRecordedLastDevice && known.length === 0) {
       return false;
     }
 
-    // Grace window for brand-new signups (within 15 minutes of account creation)
+    // 3. Grace window for brand-new signups (within 30 minutes of account creation with <= 1 recorded device)
     const createdAtMs = user.createdAt ? new Date(user.createdAt).getTime() : 0;
-    if (createdAtMs && Date.now() - createdAtMs < 15 * 60 * 1000 && known.length <= 1) {
+    if (createdAtMs && Date.now() - createdAtMs < 30 * 60 * 1000 && known.length <= 1) {
       return false;
     }
 
-    // Check against known devices list
+    // 4. Match by exact persistent deviceId
     if (incomingDevice.deviceId) {
-      const match = known.some(d => d.deviceId === incomingDevice.deviceId);
-      if (match) return false;
-      if (lastDevice?.deviceId && lastDevice.deviceId === incomingDevice.deviceId) return false;
+      const idTrim = incomingDevice.deviceId.trim();
+      if (known.some((d) => d.deviceId && d.deviceId.trim() === idTrim)) return false;
+      if (lastDevice?.deviceId && lastDevice.deviceId.trim() === idTrim) return false;
     }
 
+    // 5. Match by exact User-Agent
     if (incomingDevice.userAgent) {
-      const match = known.some(d => d.userAgent && d.userAgent.trim() === incomingDevice.userAgent?.trim());
-      if (match) return false;
-      if (lastDevice?.userAgent && lastDevice.userAgent.trim() === incomingDevice.userAgent.trim()) return false;
+      const uaTrim = incomingDevice.userAgent.trim();
+      if (known.some((d) => d.userAgent && d.userAgent.trim() === uaTrim)) return false;
+      if (lastDevice?.userAgent && lastDevice.userAgent.trim() === uaTrim) return false;
+    }
+
+    // 6. Match by normalized Browser + OS fingerprint (prevents false alerts on minor browser auto-updates)
+    const incomingMeta = parseFriendlyDeviceName(incomingDevice);
+    if (incomingMeta.deviceFingerprint && !incomingMeta.deviceFingerprint.endsWith('|unknown')) {
+      const matchesKnownFingerprint = known.some((d) => {
+        const meta = parseFriendlyDeviceName({
+          deviceName: d.deviceName,
+          platform: d.platform,
+          userAgent: d.userAgent,
+        });
+        return meta.deviceFingerprint === incomingMeta.deviceFingerprint;
+      });
+      if (matchesKnownFingerprint) return false;
+
+      if (hasRecordedLastDevice && lastDevice) {
+        const lastMeta = parseFriendlyDeviceName({
+          deviceName: lastDevice.deviceName,
+          platform: lastDevice.platform,
+          userAgent: lastDevice.userAgent,
+        });
+        if (lastMeta.deviceFingerprint === incomingMeta.deviceFingerprint) return false;
+      }
     }
 
     return true;

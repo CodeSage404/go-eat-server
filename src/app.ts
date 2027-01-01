@@ -15,6 +15,7 @@ import logger from './utils/logger';
 import mongoose from 'mongoose';
 import Setting from './models/setting.model';
 import { handleSocketEvents } from './io';
+import birthdayService from './services/birthday.service';
 
 import authRoutes from './routes/auth.routes';
 import restaurantRoutes from './routes/restaurant.routes';
@@ -577,6 +578,7 @@ class App {
     this.server.listen(port, () => {
       logger.info(`🚀 Server running in ${process.env.NODE_ENV} mode on port ${port}`);
       startKeepAlivePing();
+      birthdayService.startBirthdayCron();
     });
   }
 }

@@ -21,6 +21,7 @@ export type EmailTemplateType =
   | 'WELCOME_USER'
   | 'NEW_DEVICE_LOGIN'
   | 'INACTIVITY_REENGAGEMENT'
+  | 'BIRTHDAY_WISHES'
   | 'RIDER_APPLICATION_RECEIVED'
   | 'RIDER_APPLICATION_APPROVED'
   | 'RIDER_ACTION_REQUIRED'
@@ -345,6 +346,30 @@ class EmailService {
     const htmlContent = renderTemplate('NEW_DEVICE_LOGIN', data);
     this.sendEmail(email, 'Security Alert: New device login on your GoEatOne account', htmlContent, 'secure')
       .catch(err => logger.error(`Background new device alert email failed to ${email}:`, err?.message || err));
+  }
+
+  /**
+   * Sends a warm birthday wish email to a user on their birthday
+   */
+  public async sendBirthdayWishes(
+    email: string,
+    data: {
+      name: string;
+      isItalian?: boolean;
+      actionUrl?: string;
+    }
+  ): Promise<void> {
+    const isItalian = Boolean(data.isItalian);
+    const subject = isItalian
+      ? `Buon Compleanno, ${data.name || 'Amico'}! 🎂 - GoEatOne`
+      : `Happy Birthday, ${data.name || 'Friend'}! 🎂 - GoEatOne`;
+    const htmlContent = renderTemplate('BIRTHDAY_WISHES', {
+      name: data.name || (isItalian ? 'Amico' : 'Friend'),
+      isItalian,
+      actionUrl: data.actionUrl || 'https://goeatone.com',
+    });
+    this.sendEmail(email, subject, htmlContent, 'default')
+      .catch(err => logger.error(`Background birthday email failed to ${email}:`, err?.message || err));
   }
 
   /**

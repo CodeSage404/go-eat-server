@@ -76,6 +76,10 @@ export function renderTemplate(templateName: string, data: Record<string, any>):
       title: 'Welcome',
       hideHeaderTitle: true,
     },
+    'birthday-wishes': {
+      title: 'Happy Birthday!',
+      hideHeaderTitle: true,
+    },
     'welcome-partner': {
       title: 'Welcome, partner',
       hideHeaderTitle: true,

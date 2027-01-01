@@ -137,9 +137,14 @@ class AuthController {
       'isItaly',
       'profileImage',
       'referralCode',
+      'dateOfBirth',
     ];
     for (const key of commonAllowed) {
       if (body && body[key] !== undefined) picked[key] = body[key];
+    }
+    if (!picked.dateOfBirth && body?.dob) {
+      const parsedDob = new Date(body.dob);
+      if (!Number.isNaN(parsedDob.getTime())) picked.dateOfBirth = parsedDob;
     }
     if (allowCourierFields) {
       const courierAllowed = [
@@ -577,11 +582,14 @@ class AuthController {
     if (!token) throw new AppError('Google token is required', 400);
 
     const safeRole = this.sanitizeSocialRole(role);
+    const rawIp = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress || '';
+    const ipAddress = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : '';
     const deviceInfo = {
       deviceId: deviceId || (req.headers['x-device-id'] as string),
       deviceName: deviceName || (req.headers['x-device-name'] as string),
       platform: platform || (req.headers['x-platform'] as string),
       userAgent: (req.headers['user-agent'] as string) || '',
+      ipAddress,
     };
     const result = await authService.socialLogin('google', token, safeRole, undefined, deviceInfo);
 
@@ -597,11 +605,14 @@ class AuthController {
     if (!token) throw new AppError('Apple token is required', 400);
 
     const safeRole = this.sanitizeSocialRole(role);
+    const rawIp = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress || '';
+    const ipAddress = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : '';
     const deviceInfo = {
       deviceId: deviceId || (req.headers['x-device-id'] as string),
       deviceName: deviceName || (req.headers['x-device-name'] as string),
       platform: platform || (req.headers['x-platform'] as string),
       userAgent: (req.headers['user-agent'] as string) || '',
+      ipAddress,
     };
     const result = await authService.socialLogin('apple', token, safeRole, name, deviceInfo);
 
@@ -893,7 +904,7 @@ class AuthController {
   });
 
   public updateMe = catchAsync(async (req: Request, res: Response) => {
-    const allowedFields = ['name', 'phoneNumber', 'notificationsEnabled', 'profileImage'];
+    const allowedFields = ['name', 'phoneNumber', 'notificationsEnabled', 'profileImage', 'dateOfBirth'];
     const filteredBody: Record<string, any> = {};
 
     Object.keys(req.body).forEach(key => {
@@ -901,6 +912,10 @@ class AuthController {
         filteredBody[key] = req.body[key];
       }
     });
+    if (!filteredBody.dateOfBirth && req.body?.dob) {
+      const parsedDob = new Date(req.body.dob);
+      if (!Number.isNaN(parsedDob.getTime())) filteredBody.dateOfBirth = parsedDob;
+    }
 
     const currentUser = (req as any).user;
     const updatedUser = await User.findByIdAndUpdate(currentUser._id, filteredBody, {
