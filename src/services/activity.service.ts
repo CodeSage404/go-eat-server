@@ -72,8 +72,24 @@ class ActivityService {
     const known = user.knownDevices || [];
     const lastDevice = user.lastLoginDevice;
 
-    // If the user has never logged in before or has no device history recorded, treat as initial login (not an alert)
-    if (!lastDevice && known.length === 0) {
+    // Never trigger a "new device" security alert on a user's very first login
+    // or right after signing up (Mongoose nested subdocs initialize to truthy `{}`).
+    if (!user.lastLoginAt) {
+      return false;
+    }
+
+    const hasRecordedLastDevice = Boolean(
+      lastDevice &&
+        (lastDevice.deviceId || lastDevice.userAgent || lastDevice.loggedInAt)
+    );
+
+    if (!hasRecordedLastDevice && known.length === 0) {
+      return false;
+    }
+
+    // Grace window for brand-new signups (within 15 minutes of account creation)
+    const createdAtMs = user.createdAt ? new Date(user.createdAt).getTime() : 0;
+    if (createdAtMs && Date.now() - createdAtMs < 15 * 60 * 1000 && known.length <= 1) {
       return false;
     }
 

@@ -182,11 +182,12 @@ class AuthService {
       }
     }
 
-    // 🛡️ Device Login Tracking & Security Alert
+    // 🛡️ Device Login Tracking & Security Alert (skip on initial signup / first login)
     const now = new Date();
     const cleanDevice = deviceInfo || {};
+    const hadPreviousLogin = Boolean(user.lastLoginAt);
 
-    if (user.email && activityService.isNewDevice(user, cleanDevice)) {
+    if (hadPreviousLogin && user.email && activityService.isNewDevice(user, cleanDevice)) {
       const deviceLabel = cleanDevice.deviceName || cleanDevice.platform || cleanDevice.userAgent || 'New Device';
       emailService.sendNewDeviceLoginAlert(user.email, {
         name: user.name || 'User',
