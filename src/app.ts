@@ -56,6 +56,7 @@ import legalDocumentRoutes from './routes/legalDocument.routes';
 import stuartRoutes from './routes/stuart.routes';
 import referralRoutes from './routes/referral.routes';
 import homeChefRoutes from './routes/homeChef.routes';
+import blogRoutes from './routes/blog.routes';
 import activityService from './services/activity.service';
 import foundingPartnerService from './services/foundingPartner.service';
 import marketingService from './services/marketing.service';
@@ -430,6 +431,7 @@ class App {
     this.app.use('/api/v1/stuart', stuartRoutes);
     this.app.use('/api/v1/referrals', referralRoutes);
     this.app.use('/api/v1/home-chef', homeChefRoutes);
+    this.app.use('/api/v1/blogs', blogRoutes);
 
     // Documentation Routes
     this.app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));

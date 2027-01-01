@@ -60,6 +60,7 @@ const legalDocument_routes_1 = __importDefault(require("./routes/legalDocument.r
 const stuart_routes_1 = __importDefault(require("./routes/stuart.routes"));
 const referral_routes_1 = __importDefault(require("./routes/referral.routes"));
 const homeChef_routes_1 = __importDefault(require("./routes/homeChef.routes"));
+const blog_routes_1 = __importDefault(require("./routes/blog.routes"));
 const activity_service_1 = __importDefault(require("./services/activity.service"));
 const foundingPartner_service_1 = __importDefault(require("./services/foundingPartner.service"));
 const marketing_service_1 = __importDefault(require("./services/marketing.service"));
@@ -390,6 +391,7 @@ class App {
         this.app.use('/api/v1/stuart', stuart_routes_1.default);
         this.app.use('/api/v1/referrals', referral_routes_1.default);
         this.app.use('/api/v1/home-chef', homeChef_routes_1.default);
+        this.app.use('/api/v1/blogs', blog_routes_1.default);
         // Documentation Routes
         this.app.use('/api-docs', swagger_ui_express_1.default.serve, swagger_ui_express_1.default.setup(swagger_1.swaggerSpec));
         this.app.get('/redoc', (req, res) => {

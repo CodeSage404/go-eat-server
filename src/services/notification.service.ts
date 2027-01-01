@@ -78,13 +78,31 @@ class NotificationService {
         const isMissedCall = data?.type === 'missed_call';
         const isVendor = user.role === 'vendor';
         const isRider = user.role === 'rider';
+        const isVendorNewOrder = isVendor && data?.type === 'NEW_ORDER';
+        const isRiderNewRequest = isRider && (data?.type === 'RIDER_JOB' || data?.type === 'NEW_ORDER' || data?.type === 'DELIVERY_ALERTS');
+
         const channelId = (isCallNotif || isMissedCall)
           ? 'incoming_calls'
-          : (isVendor && (data?.type === 'NEW_ORDER' || data?.type === 'ORDER_UPDATE'))
+          : isVendorNewOrder
+          ? 'order_alerts_v2'
+          : (isVendor && data?.type === 'ORDER_UPDATE')
           ? 'order_alerts'
-          : (isRider && (data?.type === 'RIDER_JOB' || data?.type === 'NEW_ORDER' || data?.type === 'DELIVERY_ALERTS'))
-          ? 'delivery_alerts'
+          : isRiderNewRequest
+          ? 'delivery_alerts_v2'
           : 'default';
+
+        // Custom push notification sound for background alerts
+        const expoSound = isVendorNewOrder
+          ? 'partner_order_notification.wav'
+          : isRiderNewRequest
+          ? 'rider_order_notification.wav'
+          : 'default';
+        const androidSound = isVendorNewOrder
+          ? 'partner_order_notification'
+          : isRiderNewRequest
+          ? 'rider_order_notification'
+          : 'default';
+        const apnsSound = expoSound;
 
         // Normalize Expo token in case of client typos or variations
         const rawToken = user.fcmToken.trim();
@@ -95,10 +113,10 @@ class NotificationService {
           normalizedToken.startsWith('ExpoPushToken');
 
         if (isExpoToken) {
-          // Send via Expo Push API with high priority, sound, and badge for iOS & Android
+          // Send via Expo Push API with high priority, custom sound, and badge for iOS & Android
           const expoMessage: Record<string, any> = {
             to: normalizedToken,
-            sound: 'default',
+            sound: expoSound,
             title,
             body,
             data: { ...(data || {}), orderId: data?.orderId },
@@ -148,7 +166,7 @@ class NotificationService {
             android: {
               priority: 'high',
               notification: {
-                sound: 'default',
+                sound: androidSound,
                 channelId,
                 priority: 'max',
                 ...(isCallNotif ? { clickAction: 'INCOMING_CALL' } : {}),
@@ -157,7 +175,7 @@ class NotificationService {
             apns: {
               payload: {
                 aps: {
-                  sound: 'default',
+                  sound: apnsSound,
                   badge: 1,
                   'content-available': 1,
                   ...(isCallNotif ? { category: 'INCOMING_CALL' } : {}),
