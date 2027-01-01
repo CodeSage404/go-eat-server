@@ -6,6 +6,8 @@ import User, { UserRole, UserStatus } from '../models/user.model';
 import referralService from '../services/referral.service';
 import emailService from '../services/email.service';
 import notificationService from '../services/notification.service';
+import authService from '../services/auth.service';
+import otpUtil from '../utils/otp.util';
 import { NotificationType } from '../models/userNotification.model';
 import { catchAsync } from '../utils/catchAsync';
 import AppError from '../utils/appError';
@@ -190,6 +192,183 @@ class HomeChefController {
   public getMyApplication = catchAsync(async (req: any, res: Response) => {
     const application = await HomeChefApplication.findOne({ applicant: req.user._id }).sort({ createdAt: -1 });
     res.status(200).json({ status: 'success', data: { application: application ? this.publicView(application) : null } });
+  });
+
+  /**
+   * Post-submission step 1: Create partner account (email + password) for a submitted Home Chef application
+   * and dispatch a 6-digit email verification OTP.
+   */
+  public createAccountForApplication = catchAsync(async (req: Request, res: Response) => {
+    const reference = String(req.params.reference || req.body?.reference || '').trim().toUpperCase();
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!reference) throw new AppError('Application reference is required', 400);
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new AppError('Please enter a valid email address', 400);
+    }
+    if (!password || password.length < 8) {
+      throw new AppError('Password must be at least 8 characters long', 400);
+    }
+
+    const application = await HomeChefApplication.findOne({ reference });
+    if (!application) {
+      throw new AppError('Home Chef application not found. Please check your reference number.', 404);
+    }
+
+    const existingUser = await User.findOne({ email: cleanEmail });
+    if (existingUser) {
+      if (existingUser.isVerified) {
+        if (existingUser.role !== UserRole.VENDOR) {
+          throw new AppError(
+            'This email is already registered under a different account type. Please use another email for your Home Chef partner account.',
+            400
+          );
+        }
+        application.applicant = existingUser._id as any;
+        application.email = cleanEmail;
+        await application.save();
+
+        return res.status(200).json({
+          status: 'success',
+          message: 'Your partner account is already verified and linked to this application.',
+          data: {
+            email: cleanEmail,
+            alreadyVerified: true,
+          },
+        });
+      }
+
+      // Unverified account — update password and re-send OTP
+      existingUser.password = password;
+      existingUser.name = application.fullName || existingUser.name;
+      existingUser.role = UserRole.VENDOR;
+      await existingUser.save();
+
+      application.applicant = existingUser._id as any;
+      application.email = cleanEmail;
+      await application.save();
+    } else {
+      const { countryCode } = resolveCountryMeta(application.address?.country);
+      const phoneTaken = application.phone
+        ? await User.findOne({ phoneNumber: application.phone }).select('_id')
+        : null;
+
+      const newUser = await User.create({
+        name: application.fullName,
+        email: cleanEmail,
+        ...(application.phone && !phoneTaken ? { phoneNumber: application.phone } : {}),
+        password,
+        role: UserRole.VENDOR,
+        status: UserStatus.PENDING,
+        isVerified: false,
+        country: application.address?.country || 'United Kingdom',
+        countryCode,
+        isUk: countryCode === 'GB',
+        isItaly: countryCode === 'IT',
+        isNigeria: countryCode === 'NG',
+      });
+
+      application.applicant = newUser._id as any;
+      application.email = cleanEmail;
+      await application.save();
+    }
+
+    const { allowed } = await otpUtil.checkAndIncrementRequestLimit(cleanEmail, 6, 1800);
+    if (!allowed) {
+      throw new AppError('Too many verification code requests. Please wait 30 minutes and try again.', 429);
+    }
+
+    const otp = otpUtil.generateOTP();
+    await otpUtil.storeOTP(cleanEmail, otp);
+    await emailService.sendOTP(cleanEmail, otp);
+
+    res.status(200).json({
+      status: 'success',
+      message: `A 6-digit verification code has been sent to ${cleanEmail}.`,
+      data: {
+        email: cleanEmail,
+        alreadyVerified: false,
+      },
+    });
+  });
+
+  /**
+   * Post-submission step 2: Verify the 6-digit OTP and activate the Home Chef's partner account.
+   */
+  public verifyAccountForApplication = catchAsync(async (req: Request, res: Response) => {
+    const reference = String(req.params.reference || req.body?.reference || '').trim().toUpperCase();
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const otp = String(req.body?.otp || '').trim();
+
+    if (!reference) throw new AppError('Application reference is required', 400);
+    if (!cleanEmail || !otp) {
+      throw new AppError('Email and 6-digit verification code are required', 400);
+    }
+
+    const isValid = await otpUtil.verifyOTP(cleanEmail, otp);
+    if (!isValid) {
+      throw new AppError('Invalid or expired verification code. Please check your email or request a new code.', 400);
+    }
+
+    const application = await HomeChefApplication.findOne({ reference });
+    if (!application) {
+      throw new AppError('Home Chef application not found.', 404);
+    }
+
+    const user = await User.findOneAndUpdate(
+      { email: cleanEmail },
+      { isVerified: true },
+      { returnDocument: 'after' }
+    );
+    if (!user) {
+      throw new AppError('Account not found. Please create your password again.', 404);
+    }
+
+    application.applicant = user._id as any;
+    await application.save();
+
+    const token = authService.signToken(String(user._id));
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Email verified! Your Home Chef partner account is ready.',
+      token,
+      data: {
+        user,
+        application: this.publicView(application),
+      },
+    });
+  });
+
+  /**
+   * Resend verification OTP for a Home Chef's newly created partner account.
+   */
+  public resendAccountOtp = catchAsync(async (req: Request, res: Response) => {
+    const reference = String(req.params.reference || req.body?.reference || '').trim().toUpperCase();
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+
+    if (!reference || !cleanEmail) {
+      throw new AppError('Application reference and email are required', 400);
+    }
+
+    const application = await HomeChefApplication.findOne({ reference });
+    if (!application) throw new AppError('Application not found', 404);
+
+    const { allowed, remaining } = await otpUtil.checkAndIncrementRequestLimit(cleanEmail, 6, 1800);
+    if (!allowed) {
+      throw new AppError('Too many verification code requests. Please wait 30 minutes and try again.', 429);
+    }
+
+    const otp = otpUtil.generateOTP();
+    await otpUtil.storeOTP(cleanEmail, otp);
+    await emailService.sendOTP(cleanEmail, otp);
+
+    res.status(200).json({
+      status: 'success',
+      message: `A fresh 6-digit verification code has been sent to ${cleanEmail}.`,
+      data: { remainingAttempts: remaining },
+    });
   });
 
   private publicView(app: any) {

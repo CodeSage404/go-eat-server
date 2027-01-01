@@ -4,8 +4,11 @@ import { protect, optionalAuth } from '../middleware/auth.middleware';
 
 const router = Router();
 
-// Public / optional auth: Home Chef programme application and tracking
+// Public / optional auth: Home Chef programme application, post-submission account setup & tracking
 router.post('/applications', optionalAuth, homeChefController.submitApplication);
+router.post('/applications/:reference/create-account', homeChefController.createAccountForApplication);
+router.post('/applications/:reference/verify-account', homeChefController.verifyAccountForApplication);
+router.post('/applications/:reference/resend-otp', homeChefController.resendAccountOtp);
 router.get('/applications/track/:reference', homeChefController.trackApplication);
 router.get('/applications/track', homeChefController.trackApplication);
 
