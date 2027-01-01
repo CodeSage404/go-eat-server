@@ -573,11 +573,17 @@ class AuthController {
   });
 
   public googleLogin = catchAsync(async (req: Request, res: Response) => {
-    const { token, role } = req.body;
+    const { token, role, deviceId, deviceName, platform } = req.body;
     if (!token) throw new AppError('Google token is required', 400);
 
     const safeRole = this.sanitizeSocialRole(role);
-    const result = await authService.socialLogin('google', token, safeRole);
+    const deviceInfo = {
+      deviceId: deviceId || (req.headers['x-device-id'] as string),
+      deviceName: deviceName || (req.headers['x-device-name'] as string),
+      platform: platform || (req.headers['x-platform'] as string),
+      userAgent: (req.headers['user-agent'] as string) || '',
+    };
+    const result = await authService.socialLogin('google', token, safeRole, undefined, deviceInfo);
 
     res.status(200).json({
       status: 'success',
@@ -587,16 +593,34 @@ class AuthController {
   });
 
   public appleLogin = catchAsync(async (req: Request, res: Response) => {
-    const { token, role, name } = req.body;
+    const { token, role, name, deviceId, deviceName, platform } = req.body;
     if (!token) throw new AppError('Apple token is required', 400);
 
     const safeRole = this.sanitizeSocialRole(role);
-    const result = await authService.socialLogin('apple', token, safeRole, name);
+    const deviceInfo = {
+      deviceId: deviceId || (req.headers['x-device-id'] as string),
+      deviceName: deviceName || (req.headers['x-device-name'] as string),
+      platform: platform || (req.headers['x-platform'] as string),
+      userAgent: (req.headers['user-agent'] as string) || '',
+    };
+    const result = await authService.socialLogin('apple', token, safeRole, name, deviceInfo);
 
     res.status(200).json({
       status: 'success',
       token: result.token,
       data: { user: result.user },
+    });
+  });
+
+  public logout = catchAsync(async (req: any, res: Response) => {
+    const deviceId = req.body?.deviceId || (req.headers['x-device-id'] as string);
+    if (req.user?._id) {
+      await authService.releaseDeviceSession(String(req.user._id), deviceId);
+    }
+
+    res.status(200).json({
+      status: 'success',
+      message: 'Logged out successfully. This device is now free to sign in with another account.',
     });
   });
 

@@ -591,5 +591,6 @@ router.post('/complete-profile', authController.completeProfile);
  *         description: Password changed.
  */
 router.patch('/change-password', authController.changePassword);
+router.post('/logout', authController.logout);
 
 export default router;

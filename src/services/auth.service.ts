@@ -1,6 +1,7 @@
 import jwt, { SignOptions } from 'jsonwebtoken';
 import crypto from 'crypto';
 import User, { IUser, UserRole, UserStatus } from '../models/user.model';
+import ActiveDeviceSession from '../models/activeDeviceSession.model';
 import AppError from '../utils/appError';
 import logger from '../utils/logger';
 import { OAuth2Client } from 'google-auth-library';
@@ -12,6 +13,63 @@ import referralService from './referral.service';
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 class AuthService {
+  private readonly DEVICE_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+  /**
+   * Security rule: One Device, One Active Account.
+   * Prevents signing into a different account on the same device until the active account logs out.
+   */
+  public async enforceSingleAccountPerDevice(
+    user: IUser,
+    deviceInfo?: DeviceInfo
+  ): Promise<void> {
+    const rawDeviceId = deviceInfo?.deviceId?.trim();
+    if (!rawDeviceId) return;
+
+    const now = new Date();
+    const existingSession = await ActiveDeviceSession.findOne({
+      deviceId: rawDeviceId,
+      expiresAt: { $gt: now },
+    });
+
+    if (existingSession && String(existingSession.user) !== String(user._id)) {
+      throw new AppError(
+        'Another account is currently signed in on this device. For your security, please log out of that account first before signing in with a different account.',
+        403
+      );
+    }
+
+    await ActiveDeviceSession.findOneAndUpdate(
+      { deviceId: rawDeviceId },
+      {
+        $set: {
+          user: user._id,
+          userEmail: user.email,
+          userRole: user.role,
+          platform: deviceInfo?.platform || 'unknown',
+          lastActiveAt: now,
+          expiresAt: new Date(now.getTime() + this.DEVICE_SESSION_TTL_MS),
+        },
+      },
+      { upsert: true, new: true }
+    );
+  }
+
+  /**
+   * Releases the device lock when a user explicitly logs out.
+   */
+  public async releaseDeviceSession(userId: string, deviceId?: string): Promise<void> {
+    const cleanDeviceId = deviceId?.trim();
+    if (cleanDeviceId) {
+      await ActiveDeviceSession.deleteOne({
+        deviceId: cleanDeviceId,
+        user: userId,
+      });
+    } else {
+      await ActiveDeviceSession.deleteMany({ user: userId });
+    }
+  }
+
   public signToken(id: string): string {
     const options: SignOptions = {
       expiresIn: (process.env.JWT_EXPIRES_IN as any) || '365d',
@@ -182,6 +240,9 @@ class AuthService {
       }
     }
 
+    // 🛡️ One Device, One Account Security Check
+    await this.enforceSingleAccountPerDevice(user, deviceInfo);
+
     // 🛡️ Device Login Tracking & Security Alert (skip on initial signup / first login)
     const now = new Date();
     const cleanDevice = deviceInfo || {};
@@ -245,7 +306,8 @@ class AuthService {
     type: 'google' | 'apple',
     token: string,
     role: UserRole = UserRole.CUSTOMER,
-    providedName?: string
+    providedName?: string,
+    deviceInfo?: DeviceInfo
   ): Promise<{ user: IUser; token: string }> {
     const allowedSocialRoles: UserRole[] = [UserRole.CUSTOMER, UserRole.VENDOR, UserRole.RIDER];
     const safeRole: UserRole = allowedSocialRoles.includes(role) ? role : UserRole.CUSTOMER;
@@ -379,6 +441,9 @@ class AuthService {
         lastActiveAt: new Date(),
       });
     }
+
+    // 🛡️ One Device, One Account Security Check
+    await this.enforceSingleAccountPerDevice(user, deviceInfo);
 
     const jwtToken = this.signToken(user._id as unknown as string);
     return { user, token: jwtToken };
