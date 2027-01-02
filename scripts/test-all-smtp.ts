@@ -17,9 +17,14 @@ const accounts = [
 ];
 
 async function run() {
-  const host = process.env.EMAIL_HOST || 'server390.web-hosting.com';
+  const host = process.env.EMAIL_HOST || 'mail.goeatone.com';
   const port = Number(process.env.EMAIL_PORT) || 465;
-  const pass = process.env.EMAIL_PASS || 'Ukolism_16#';
+  const pass = process.env.EMAIL_PASS || '';
+
+  if (!pass) {
+    console.error('❌ EMAIL_PASS is not set in server/.env');
+    process.exit(1);
+  }
 
   console.log(`Starting SMTP verification tests for all accounts on host: ${host}, port: ${port}...\n`);
 

@@ -10,20 +10,28 @@ const logger_1 = __importDefault(require("../utils/logger"));
 const templateEngine_1 = require("../utils/templateEngine");
 class EmailService {
     /**
-     * Helper to fetch the correct user & sender header based on channel.
-     * Strictly uses Brevo's verified senders list (business@goeatone.com and verify@goeatone.com)
-     * to guarantee emails are never rejected.
+     * Helper to fetch the correct mailbox credentials & sender header based on channel.
+     * Reads cPanel mailbox env vars (EMAIL_USER_DEFAULT, EMAIL_USER_PARTNERS, EMAIL_USER_SECURE)
+     * and optional per-channel passwords (EMAIL_PASS_DEFAULT, EMAIL_PASS_PARTNERS, EMAIL_PASS_SECURE)
+     * with fallback to EMAIL_PASS.
      */
     getSenderInfo(channel) {
-        const businessUser = 'business@goeatone.com';
-        const secureUser = 'verify@goeatone.com';
+        const defaultUser = (process.env.EMAIL_USER_DEFAULT || 'support@goeatone.com').trim();
+        const partnersUser = (process.env.EMAIL_USER_PARTNERS || defaultUser).trim();
+        const secureUser = (process.env.EMAIL_USER_SECURE || defaultUser).trim();
+        const defaultPass = process.env.EMAIL_PASS_DEFAULT || process.env.EMAIL_PASS || '';
+        const partnersPass = process.env.EMAIL_PASS_PARTNERS || process.env.EMAIL_PASS || '';
+        const securePass = process.env.EMAIL_PASS_SECURE || process.env.EMAIL_PASS || '';
         if (channel === 'secure') {
-            return { user: secureUser, from: `"GoEatOne Security" <${secureUser}>` };
+            const name = process.env.EMAIL_FROM_NAME_SECURE || 'GoEatOne Security';
+            return { user: secureUser, pass: securePass, name, from: `"${name}" <${secureUser}>` };
         }
         if (channel === 'partners') {
-            return { user: businessUser, from: `"GoEatOne Business" <${businessUser}>` };
+            const name = process.env.EMAIL_FROM_NAME_PARTNERS || 'GoEatOne Partner Support';
+            return { user: partnersUser, pass: partnersPass, name, from: `"${name}" <${partnersUser}>` };
         }
-        return { user: businessUser, from: `"GoEatOne Support" <${businessUser}>` };
+        const name = process.env.EMAIL_FROM_NAME_DEFAULT || 'GoEatOne Support';
+        return { user: defaultUser, pass: defaultPass, name, from: `"${name}" <${defaultUser}>` };
     }
     /**
      * Resolves the directory where local email template assets (logos, badges) are stored.
@@ -178,11 +186,9 @@ class EmailService {
         return false;
     }
     /**
-     * Creates an SMTP transporter for a specific port
+     * Creates a cPanel SMTP transporter for a specific host & port.
      */
-    createTransporter(user, port) {
-        const host = process.env.EMAIL_HOST || 'server390.web-hosting.com';
-        const password = process.env.EMAIL_PASS;
+    createTransporter(user, pass, host, port) {
         return nodemailer_1.default.createTransport({
             host,
             port,
@@ -190,62 +196,95 @@ class EmailService {
             requireTLS: port === 587 || port === 2525,
             auth: {
                 user: user.toLowerCase().trim(),
-                pass: password,
+                pass,
             },
             tls: {
                 rejectUnauthorized: false,
             },
-            connectionTimeout: 4000,
-            greetingTimeout: 4000,
-            socketTimeout: 6000,
+            connectionTimeout: 10000,
+            greetingTimeout: 10000,
+            socketTimeout: 15000,
         });
     }
     /**
-     * Sends an email via HTTPS API (Brevo/Resend) first, or falls back to multi-port SMTP (587, 465, 2525)
+     * Dispatches email via cPanel SMTP (Port 465 SSL preferred, 587 STARTTLS fallback).
      */
-    async sendEmail(to, subject, html, senderType = 'default') {
-        const { user: senderEmail, from } = this.getSenderInfo(senderType);
-        const senderName = senderType === 'partners' ? 'GoEatOne Partner Support' : senderType === 'secure' ? 'GoEatOne Security' : 'GoEatOne Support';
-        // 1. Try Brevo HTTPS API if key is present
-        if (process.env.BREVO_API_KEY) {
-            const ok = await this.sendViaBrevoHttp(to, subject, html, senderEmail, senderName, process.env.BREVO_API_KEY);
-            if (ok)
-                return;
+    async sendViaCpanelSmtp(to, subject, html, senderEmail, senderPass, from) {
+        if (!senderPass) {
+            logger_1.default.error(`❌ cPanel SMTP password (EMAIL_PASS) is not configured for ${senderEmail}. Set EMAIL_PASS in cPanel environment variables.`);
+            return false;
         }
-        // 2. Try Resend HTTPS API if key is present
-        if (process.env.RESEND_API_KEY) {
-            const ok = await this.sendViaResendHttp(to, subject, html, from, process.env.RESEND_API_KEY);
-            if (ok)
-                return;
-        }
-        // 3. Fallback to multi-port SMTP (587, 465, 2525)
-        const defaultPort = Number(process.env.EMAIL_PORT) || 587;
-        const portsToTry = Array.from(new Set([defaultPort, 587, 465, 2525]));
+        const primaryHost = (process.env.EMAIL_HOST || 'mail.goeatone.com').trim();
+        const hostsToTry = Array.from(new Set([primaryHost, 'mail.goeatone.com', 'server390.web-hosting.com'].filter(Boolean)));
+        const defaultPort = Number(process.env.EMAIL_PORT) || 465;
+        const portsToTry = Array.from(new Set([defaultPort, 465, 587]));
         const attachments = this.getCidAttachments();
         const mailOptions = {
             from,
-            to,
+            to: to.toLowerCase().trim(),
             subject,
             html,
             attachments,
         };
-        let sent = false;
-        for (const port of portsToTry) {
-            if (sent)
-                break;
-            try {
-                const transporter = this.createTransporter(senderEmail, port);
-                const info = await transporter.sendMail(mailOptions);
-                logger_1.default.info(`📩 Email dispatched successfully to ${to} via ${from} on Port ${port} (MessageID: ${info.messageId})`);
-                sent = true;
-            }
-            catch (err) {
-                logger_1.default.warn(`⚠️ SMTP Port ${port} failed for ${from}: ${err.message}. Trying next port...`);
+        for (const host of hostsToTry) {
+            for (const port of portsToTry) {
+                try {
+                    const transporter = this.createTransporter(senderEmail, senderPass, host, port);
+                    const info = await transporter.sendMail(mailOptions);
+                    logger_1.default.info(`📩 Email dispatched via cPanel SMTP (${host}:${port}) from ${from} to ${to} (MessageID: ${info.messageId})`);
+                    return true;
+                }
+                catch (err) {
+                    const msg = String(err?.message || err);
+                    logger_1.default.warn(`⚠️ cPanel SMTP (${host}:${port}) failed for ${senderEmail}: ${msg}`);
+                    // Authentication error (535): no need to retry other ports on the same host with bad credentials
+                    if (err?.code === 'EAUTH' || msg.includes('535') || msg.toLowerCase().includes('authentication')) {
+                        break;
+                    }
+                }
             }
         }
-        if (!sent) {
-            logger_1.default.error(`❌ All SMTP ports (${portsToTry.join(', ')}) failed for ${to} on host ${process.env.EMAIL_HOST || 'server390.web-hosting.com'}. Render cloud firewall blocks raw SMTP mail ports.`);
+        return false;
+    }
+    /**
+     * Sends an email via cPanel SMTP by default (EMAIL_PROVIDER=cpanel).
+     * Brevo/Resend are only used if EMAIL_PROVIDER=brevo|resend or EMAIL_FALLBACK_TO_BREVO=true.
+     */
+    async sendEmail(to, subject, html, senderType = 'default') {
+        const { user: senderEmail, pass: senderPass, name: senderName, from } = this.getSenderInfo(senderType);
+        const provider = (process.env.EMAIL_PROVIDER || 'cpanel').toLowerCase().trim();
+        // Optional override: explicitly force Brevo or Resend if EMAIL_PROVIDER is set
+        if (provider === 'brevo' && process.env.BREVO_API_KEY) {
+            const ok = await this.sendViaBrevoHttp(to, subject, html, senderEmail, senderName, process.env.BREVO_API_KEY);
+            if (ok)
+                return;
         }
+        if (provider === 'resend' && process.env.RESEND_API_KEY) {
+            const ok = await this.sendViaResendHttp(to, subject, html, from, process.env.RESEND_API_KEY);
+            if (ok)
+                return;
+        }
+        // 1. Primary delivery: cPanel SMTP
+        const cpanelSent = await this.sendViaCpanelSmtp(to, subject, html, senderEmail, senderPass, from);
+        if (cpanelSent)
+            return;
+        // 2. If a channel mailbox (e.g. partner@ or verify@) failed, retry with EMAIL_USER_DEFAULT
+        if (senderType !== 'default') {
+            const fallback = this.getSenderInfo('default');
+            if (fallback.user.toLowerCase() !== senderEmail.toLowerCase()) {
+                logger_1.default.warn(`⚠️ Retrying cPanel SMTP with default mailbox <${fallback.user}> instead of <${senderEmail}>...`);
+                const fallbackSent = await this.sendViaCpanelSmtp(to, subject, html, fallback.user, fallback.pass, `"${senderName}" <${fallback.user}>`);
+                if (fallbackSent)
+                    return;
+            }
+        }
+        // 3. Optional fallback to Brevo ONLY if explicitly opted in via EMAIL_FALLBACK_TO_BREVO=true
+        if (process.env.EMAIL_FALLBACK_TO_BREVO === 'true' && process.env.BREVO_API_KEY) {
+            const ok = await this.sendViaBrevoHttp(to, subject, html, senderEmail, senderName, process.env.BREVO_API_KEY);
+            if (ok)
+                return;
+        }
+        logger_1.default.error(`❌ cPanel SMTP delivery failed for ${to} (from: ${senderEmail}, host: ${process.env.EMAIL_HOST || 'mail.goeatone.com'}, port: ${process.env.EMAIL_PORT || 465}). Verify mailbox credentials in cPanel → Email Accounts and EMAIL_HOST/EMAIL_PORT/EMAIL_PASS in .env.`);
     }
     /**
      * Sends a structured verification OTP code (secure channel)
