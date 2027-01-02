@@ -447,7 +447,7 @@ export class SubscriptionController {
 
       const returnUrl =
         callbackUrl ||
-        `https://go-eat-server-z96s.onrender.com/api/v1/subscriptions/verify-payment?reference=${encodeURIComponent(
+        `https://api.goeatone.com/api/v1/subscriptions/verify-payment?reference=${encodeURIComponent(
           reference
         )}&provider=${effectiveProvider}&restaurantId=${restaurantId}&planTier=${planTier}`;
 

@@ -101,7 +101,6 @@ class EmailService {
       process.env.API_PUBLIC_URL ||
       process.env.PUBLIC_API_URL ||
       process.env.APP_URL ||
-      process.env.RENDER_EXTERNAL_URL ||
       'https://api.goeatone.com'
     ).replace(/\/$/, '');
     const assetsBaseUrl = `${serverBase}/email-assets`;

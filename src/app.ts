@@ -351,7 +351,7 @@ class App {
 
     this.app.get('/api/v1/runtime-config', async (_req: Request, res: Response) => {
       const defaultProd = 'https://api.goeatone.com/api/v1';
-      const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+      const defaultDev = 'https://api.goeatone.com/api/v1';
       res.setHeader('Cache-Control', 'no-store, max-age=0');
 
       try {

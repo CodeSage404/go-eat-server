@@ -162,7 +162,7 @@ export class PaymentService {
       };
     }
 
-    const serverBaseUrl = (process.env.RENDER_EXTERNAL_URL || 'https://api.goeatone.com').replace(/\/$/, '');
+    const serverBaseUrl = (process.env.API_PUBLIC_URL || 'https://api.goeatone.com').replace(/\/$/, '');
     const webRedirectDestination = callbackUrl || 'https://goeatone.com/checkout';
     const serverCallbackUrl = `${serverBaseUrl}/api/v1/payments/callback?redirect_url=${encodeURIComponent(webRedirectDestination)}`;
 

@@ -645,7 +645,7 @@ class AuthController {
     } else if (role === UserRole.VENDOR) {
       clientId = process.env.APPLE_SERVICES_ID_VENDOR || 'com.emmanuelnwafor.goeatpartners.auth';
     }
-    const serverCallbackUrl = `${process.env.RENDER_EXTERNAL_URL || 'https://api.goeatone.com'}/api/v1/auth/apple/callback`;
+    const serverCallbackUrl = `${(process.env.API_PUBLIC_URL || 'https://api.goeatone.com').replace(/\/$/, '')}/api/v1/auth/apple/callback`;
     
     const stateObj = { role, clientRedirectUri };
     const state = Buffer.from(JSON.stringify(stateObj)).toString('base64url');

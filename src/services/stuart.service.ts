@@ -47,9 +47,9 @@ class StuartService {
 
   private getServerBaseUrl(): string {
     const raw =
+      process.env.API_PUBLIC_URL ||
       process.env.SERVER_BASE_URL ||
-      process.env.RENDER_EXTERNAL_URL ||
-      'https://go-eat-server-z96s.onrender.com';
+      'https://api.goeatone.com';
     return raw.replace(/\/$/, '');
   }
 

@@ -4,7 +4,7 @@
 const https = require('https');
 
 const PORT = 443;
-const BASE_HOST = 'go-eat-server-59z2.onrender.com';
+const BASE_HOST = 'api.goeatone.com';
 
 function makeRequest(method, path, body = null, headers = {}) {
   return new Promise((resolve, reject) => {

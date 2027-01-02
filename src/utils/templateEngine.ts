@@ -64,7 +64,6 @@ export function renderTemplate(templateName: string, data: Record<string, any>):
     process.env.API_PUBLIC_URL ||
     process.env.PUBLIC_API_URL ||
     process.env.APP_URL ||
-    process.env.RENDER_EXTERNAL_URL ||
     process.env.SERVER_BASE_URL ||
     'https://api.goeatone.com'
   ).replace(/\/$/, '');

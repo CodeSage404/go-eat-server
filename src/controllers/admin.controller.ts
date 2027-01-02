@@ -2074,7 +2074,7 @@ class AdminController {
     }
 
     const defaultProd = 'https://api.goeatone.com/api/v1';
-    const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+    const defaultDev = 'https://api.goeatone.com/api/v1';
 
     const update: Record<string, string> = { activeBackendEnv };
     if (typeof productionApiUrl === 'string' && productionApiUrl.trim()) {

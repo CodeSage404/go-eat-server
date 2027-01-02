@@ -99,7 +99,6 @@ export const saveFileLocally = async (
     process.env.API_PUBLIC_URL ||
     process.env.PUBLIC_API_URL ||
     process.env.APP_URL ||
-    process.env.RENDER_EXTERNAL_URL ||
     (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
   const secureUrl = `${baseUrl.replace(/\/$/, '')}/uploads/${filename}`;
 
@@ -251,9 +250,9 @@ export const processBase64Image = async (
       await fs.promises.writeFile(filePath, buffer);
 
       const baseUrl =
+        process.env.API_PUBLIC_URL ||
         process.env.APP_URL ||
-        process.env.RENDER_EXTERNAL_URL ||
-        (req ? `${req.protocol}://${req.get('host')}` : '');
+        (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
       return baseUrl ? `${baseUrl.replace(/\/$/, '')}/uploads/${filename}` : `/uploads/${filename}`;
     } catch (localErr: any) {
       logger.error(`Local base64 save failed: ${localErr.message}`);
