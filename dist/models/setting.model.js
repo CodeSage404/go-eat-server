@@ -297,7 +297,7 @@ const settingSchema = new mongoose_1.Schema({
     },
     developmentApiUrl: {
         type: String,
-        default: 'https://go-eat-server-z96s.onrender.com/api/v1',
+        default: 'https://api.goeatone.com/api/v1',
     },
     // Landing Page Hero Food Image Rotation (schedule + Admin PNG override)
     landingHero: {

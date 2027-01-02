@@ -54,7 +54,7 @@ class BachsModule {
                 ...(params.metadata || {}),
             },
             success_url: params.callbackUrl ||
-                `https://go-eat-server-z96s.onrender.com/api/v1/payments/verify?reference=${encodeURIComponent(params.reference)}&provider=bachs`,
+                `https://api.goeatone.com/api/v1/payments/verify?reference=${encodeURIComponent(params.reference)}&provider=bachs`,
             cancel_url: params.cancelUrl || 'https://goeatone.com/checkout',
         };
         try {

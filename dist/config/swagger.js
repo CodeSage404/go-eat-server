@@ -22,8 +22,8 @@ const options = {
                 description: 'Development server',
             },
             {
-                url: 'https://go-eat-server.onrender.com',
-                description: 'Production server on Render',
+                url: 'https://api.goeatone.com',
+                description: 'Production server',
             },
         ],
         components: {

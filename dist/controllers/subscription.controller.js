@@ -443,7 +443,7 @@ class SubscriptionController {
                 effectiveProvider = 'bachs';
             }
             const returnUrl = callbackUrl ||
-                `https://go-eat-server-z96s.onrender.com/api/v1/subscriptions/verify-payment?reference=${encodeURIComponent(reference)}&provider=${effectiveProvider}&restaurantId=${restaurantId}&planTier=${planTier}`;
+                `https://api.goeatone.com/api/v1/subscriptions/verify-payment?reference=${encodeURIComponent(reference)}&provider=${effectiveProvider}&restaurantId=${restaurantId}&planTier=${planTier}`;
             const platformSetting = await Setting.findOne();
             const ngnPerGbp = Number(platformSetting?.ngnPerGbp) || 0;
             const ngnPerEur = Number(platformSetting?.ngnPerEur) || 0;

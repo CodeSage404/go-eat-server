@@ -293,6 +293,12 @@ const userSchema = new mongoose_1.Schema({
     lastInactivityAlertAt: {
         type: Date,
     },
+    dateOfBirth: {
+        type: Date,
+    },
+    lastBirthdayEmailYear: {
+        type: Number,
+    },
     lastPromotionalNotificationAt: {
         type: Date,
     },

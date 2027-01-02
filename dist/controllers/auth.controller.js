@@ -403,11 +403,20 @@ class AuthController {
             });
         });
         this.googleLogin = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const { token, role } = req.body;
+            const { token, role, deviceId, deviceName, platform } = req.body;
             if (!token)
                 throw new appError_1.default('Google token is required', 400);
             const safeRole = this.sanitizeSocialRole(role);
-            const result = await auth_service_1.default.socialLogin('google', token, safeRole);
+            const rawIp = req.headers['x-forwarded-for'] || req.ip || req.socket.remoteAddress || '';
+            const ipAddress = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : '';
+            const deviceInfo = {
+                deviceId: deviceId || req.headers['x-device-id'],
+                deviceName: deviceName || req.headers['x-device-name'],
+                platform: platform || req.headers['x-platform'],
+                userAgent: req.headers['user-agent'] || '',
+                ipAddress,
+            };
+            const result = await auth_service_1.default.socialLogin('google', token, safeRole, undefined, deviceInfo);
             res.status(200).json({
                 status: 'success',
                 token: result.token,
@@ -415,15 +424,34 @@ class AuthController {
             });
         });
         this.appleLogin = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const { token, role, name } = req.body;
+            const { token, role, name, deviceId, deviceName, platform } = req.body;
             if (!token)
                 throw new appError_1.default('Apple token is required', 400);
             const safeRole = this.sanitizeSocialRole(role);
-            const result = await auth_service_1.default.socialLogin('apple', token, safeRole, name);
+            const rawIp = req.headers['x-forwarded-for'] || req.ip || req.socket.remoteAddress || '';
+            const ipAddress = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : '';
+            const deviceInfo = {
+                deviceId: deviceId || req.headers['x-device-id'],
+                deviceName: deviceName || req.headers['x-device-name'],
+                platform: platform || req.headers['x-platform'],
+                userAgent: req.headers['user-agent'] || '',
+                ipAddress,
+            };
+            const result = await auth_service_1.default.socialLogin('apple', token, safeRole, name, deviceInfo);
             res.status(200).json({
                 status: 'success',
                 token: result.token,
                 data: { user: result.user },
+            });
+        });
+        this.logout = (0, catchAsync_1.catchAsync)(async (req, res) => {
+            const deviceId = req.body?.deviceId || req.headers['x-device-id'];
+            if (req.user?._id) {
+                await auth_service_1.default.releaseDeviceSession(String(req.user._id), deviceId);
+            }
+            res.status(200).json({
+                status: 'success',
+                message: 'Logged out successfully. This device is now free to sign in with another account.',
             });
         });
         this.appleAuthStart = (0, catchAsync_1.catchAsync)(async (req, res) => {
@@ -436,7 +464,7 @@ class AuthController {
             else if (role === user_model_1.UserRole.VENDOR) {
                 clientId = process.env.APPLE_SERVICES_ID_VENDOR || 'com.emmanuelnwafor.goeatpartners.auth';
             }
-            const serverCallbackUrl = `${process.env.RENDER_EXTERNAL_URL || 'https://api.goeatone.com'}/api/v1/auth/apple/callback`;
+            const serverCallbackUrl = `${(process.env.API_PUBLIC_URL || 'https://api.goeatone.com').replace(/\/$/, '')}/api/v1/auth/apple/callback`;
             const stateObj = { role, clientRedirectUri };
             const state = Buffer.from(JSON.stringify(stateObj)).toString('base64url');
             const appleAuthUrl = `https://appleid.apple.com/auth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(serverCallbackUrl)}&response_type=code%20id_token&scope=name%20email&response_mode=form_post&state=${encodeURIComponent(state)}`;
@@ -684,13 +712,18 @@ class AuthController {
             });
         });
         this.updateMe = (0, catchAsync_1.catchAsync)(async (req, res) => {
-            const allowedFields = ['name', 'phoneNumber', 'notificationsEnabled', 'profileImage'];
+            const allowedFields = ['name', 'phoneNumber', 'notificationsEnabled', 'profileImage', 'dateOfBirth'];
             const filteredBody = {};
             Object.keys(req.body).forEach(key => {
                 if (allowedFields.includes(key)) {
                     filteredBody[key] = req.body[key];
                 }
             });
+            if (!filteredBody.dateOfBirth && req.body?.dob) {
+                const parsedDob = new Date(req.body.dob);
+                if (!Number.isNaN(parsedDob.getTime()))
+                    filteredBody.dateOfBirth = parsedDob;
+            }
             const currentUser = req.user;
             const updatedUser = await user_model_1.default.findByIdAndUpdate(currentUser._id, filteredBody, {
                 returnDocument: 'after',
@@ -997,10 +1030,16 @@ class AuthController {
             'isItaly',
             'profileImage',
             'referralCode',
+            'dateOfBirth',
         ];
         for (const key of commonAllowed) {
             if (body && body[key] !== undefined)
                 picked[key] = body[key];
+        }
+        if (!picked.dateOfBirth && body?.dob) {
+            const parsedDob = new Date(body.dob);
+            if (!Number.isNaN(parsedDob.getTime()))
+                picked.dateOfBirth = parsedDob;
         }
         if (allowCourierFields) {
             const courierAllowed = [

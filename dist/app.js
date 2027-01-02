@@ -20,6 +20,7 @@ const logger_1 = __importDefault(require("./utils/logger"));
 const mongoose_1 = __importDefault(require("mongoose"));
 const setting_model_1 = __importDefault(require("./models/setting.model"));
 const io_1 = require("./io");
+const birthday_service_1 = __importDefault(require("./services/birthday.service"));
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
 const restaurant_routes_1 = __importDefault(require("./routes/restaurant.routes"));
 const menu_routes_1 = __importDefault(require("./routes/menu.routes"));
@@ -176,6 +177,9 @@ class App {
                 'x-latitude',
                 'x-longitude',
                 'x-platform',
+                'x-device-id',
+                'x-device-name',
+                'x-expected-role',
                 'stripe-signature',
                 'x-paystack-signature',
                 'verif-hash',
@@ -315,7 +319,7 @@ class App {
         });
         this.app.get('/api/v1/runtime-config', async (_req, res) => {
             const defaultProd = 'https://api.goeatone.com/api/v1';
-            const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+            const defaultDev = 'https://api.goeatone.com/api/v1';
             res.setHeader('Cache-Control', 'no-store, max-age=0');
             try {
                 const settings = await setting_model_1.default.findOne()
@@ -522,6 +526,7 @@ class App {
         this.server.listen(port, () => {
             logger_1.default.info(`🚀 Server running in ${process.env.NODE_ENV} mode on port ${port}`);
             (0, keepAlive_1.startKeepAlivePing)();
+            birthday_service_1.default.startBirthdayCron();
         });
     }
 }

@@ -35,9 +35,9 @@ class StuartService {
         this.webhookSetupInFlight = null;
     }
     getServerBaseUrl() {
-        const raw = process.env.SERVER_BASE_URL ||
-            process.env.RENDER_EXTERNAL_URL ||
-            'https://go-eat-server-z96s.onrender.com';
+        const raw = process.env.API_PUBLIC_URL ||
+            process.env.SERVER_BASE_URL ||
+            'https://api.goeatone.com';
         return raw.replace(/\/$/, '');
     }
     async getConfig() {

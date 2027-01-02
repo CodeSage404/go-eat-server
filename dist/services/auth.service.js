@@ -39,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const crypto_1 = __importDefault(require("crypto"));
 const user_model_1 = __importStar(require("../models/user.model"));
+const activeDeviceSession_model_1 = __importDefault(require("../models/activeDeviceSession.model"));
 const appError_1 = __importDefault(require("../utils/appError"));
 const logger_1 = __importDefault(require("../utils/logger"));
 const google_auth_library_1 = require("google-auth-library");
@@ -46,8 +47,54 @@ const apple_service_1 = require("./apple.service");
 const email_service_1 = __importDefault(require("./email.service"));
 const activity_service_1 = __importDefault(require("./activity.service"));
 const referral_service_1 = __importDefault(require("./referral.service"));
+const deviceMeta_util_1 = require("../utils/deviceMeta.util");
 const googleClient = new google_auth_library_1.OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 class AuthService {
+    constructor() {
+        this.DEVICE_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+    }
+    /**
+     * Security rule: One Device, One Active Account.
+     * Prevents signing into a different account on the same device until the active account logs out.
+     */
+    async enforceSingleAccountPerDevice(user, deviceInfo) {
+        const rawDeviceId = deviceInfo?.deviceId?.trim();
+        if (!rawDeviceId)
+            return;
+        const now = new Date();
+        const existingSession = await activeDeviceSession_model_1.default.findOne({
+            deviceId: rawDeviceId,
+            expiresAt: { $gt: now },
+        });
+        if (existingSession && String(existingSession.user) !== String(user._id)) {
+            throw new appError_1.default('Another account is currently signed in on this device. For your security, please log out of that account first before signing in with a different account.', 403);
+        }
+        await activeDeviceSession_model_1.default.findOneAndUpdate({ deviceId: rawDeviceId }, {
+            $set: {
+                user: user._id,
+                userEmail: user.email,
+                userRole: user.role,
+                platform: deviceInfo?.platform || 'unknown',
+                lastActiveAt: now,
+                expiresAt: new Date(now.getTime() + this.DEVICE_SESSION_TTL_MS),
+            },
+        }, { upsert: true, new: true });
+    }
+    /**
+     * Releases the device lock when a user explicitly logs out.
+     */
+    async releaseDeviceSession(userId, deviceId) {
+        const cleanDeviceId = deviceId?.trim();
+        if (cleanDeviceId) {
+            await activeDeviceSession_model_1.default.deleteOne({
+                deviceId: cleanDeviceId,
+                user: userId,
+            });
+        }
+        else {
+            await activeDeviceSession_model_1.default.deleteMany({ user: userId });
+        }
+    }
     signToken(id) {
         const options = {
             expiresIn: process.env.JWT_EXPIRES_IN || '365d',
@@ -188,47 +235,68 @@ class AuthService {
                 throw new appError_1.default(`Access denied. This account is registered as a ${userRole}. Please log in using the ${portalName} application.`, 403);
             }
         }
-        // 🛡️ Device Login Tracking & Security Alert
+        // 🛡️ One Device, One Account Security Check
+        await this.enforceSingleAccountPerDevice(user, deviceInfo);
+        // 🛡️ Device Login Tracking & Security Alert (skip on initial signup / first login / same device)
         const now = new Date();
         const cleanDevice = deviceInfo || {};
-        if (user.email && activity_service_1.default.isNewDevice(user, cleanDevice)) {
-            const deviceLabel = cleanDevice.deviceName || cleanDevice.platform || cleanDevice.userAgent || 'New Device';
-            email_service_1.default.sendNewDeviceLoginAlert(user.email, {
-                name: user.name || 'User',
-                email: user.email,
-                deviceName: deviceLabel,
-                ipAddress: cleanDevice.ipAddress || 'Undisclosed',
+        const parsedDevice = (0, deviceMeta_util_1.parseFriendlyDeviceName)(cleanDevice);
+        const shouldSendNewDeviceAlert = Boolean(user.lastLoginAt && user.email && activity_service_1.default.isNewDevice(user, cleanDevice));
+        if (shouldSendNewDeviceAlert && user.email) {
+            const userEmail = user.email;
+            const userName = user.name || 'User';
+            const friendlyName = parsedDevice.friendlyDeviceName;
+            const ipDisplay = (cleanDevice.ipAddress || '').replace(/^::ffff:/i, '') || 'Undisclosed';
+            // Resolve approximate GeoIP location asynchronously so login stays fast
+            (0, deviceMeta_util_1.resolveLocationFromIp)(cleanDevice.ipAddress)
+                .then((resolvedLocation) => email_service_1.default.sendNewDeviceLoginAlert(userEmail, {
+                name: userName,
+                email: userEmail,
+                deviceName: friendlyName,
+                ipAddress: ipDisplay,
+                location: resolvedLocation,
                 timestamp: now.toUTCString(),
-            }).catch((err) => logger_1.default.error(`Failed to dispatch new device login email to ${user.email}:`, err?.message || err));
+            }))
+                .catch((err) => logger_1.default.error(`Failed to dispatch new device login email to ${userEmail}:`, err?.message || err));
         }
         // Record login metadata and real-time activity
         user.lastLoginAt = now;
         user.lastActiveAt = now;
         user.lastLoginDevice = {
             deviceId: cleanDevice.deviceId,
-            deviceName: cleanDevice.deviceName || cleanDevice.platform || 'Device',
+            deviceName: parsedDevice.friendlyDeviceName,
             platform: cleanDevice.platform,
             userAgent: cleanDevice.userAgent,
             ipAddress: cleanDevice.ipAddress,
             loggedInAt: now,
         };
         const known = user.knownDevices || [];
-        const existingIndex = known.findIndex(d => {
+        const existingIndex = known.findIndex((d) => {
             if (cleanDevice.deviceId && d.deviceId)
                 return d.deviceId === cleanDevice.deviceId;
             if (cleanDevice.userAgent && d.userAgent)
                 return d.userAgent === cleanDevice.userAgent;
-            return false;
+            const dMeta = (0, deviceMeta_util_1.parseFriendlyDeviceName)({
+                deviceName: d.deviceName,
+                platform: d.platform,
+                userAgent: d.userAgent,
+            });
+            return dMeta.deviceFingerprint === parsedDevice.deviceFingerprint;
         });
         if (existingIndex >= 0) {
             known[existingIndex].lastSeenAt = now;
+            known[existingIndex].deviceName = parsedDevice.friendlyDeviceName;
+            if (cleanDevice.deviceId)
+                known[existingIndex].deviceId = cleanDevice.deviceId;
+            if (cleanDevice.userAgent)
+                known[existingIndex].userAgent = cleanDevice.userAgent;
             if (cleanDevice.ipAddress)
                 known[existingIndex].ipAddress = cleanDevice.ipAddress;
         }
         else {
             known.push({
                 deviceId: cleanDevice.deviceId,
-                deviceName: cleanDevice.deviceName || cleanDevice.platform || 'Device',
+                deviceName: parsedDevice.friendlyDeviceName,
                 platform: cleanDevice.platform,
                 userAgent: cleanDevice.userAgent,
                 ipAddress: cleanDevice.ipAddress,
@@ -240,10 +308,10 @@ class AuthService {
         await user.save({ validateBeforeSave: false });
         const token = this.signToken(user._id);
         user.password = undefined;
-        logger_1.default.info(`👤 User logged in: ${user.phoneNumber || user.email} [${user.role}] from ${cleanDevice.deviceName || 'Device'}`);
+        logger_1.default.info(`👤 User logged in: ${user.phoneNumber || user.email} [${user.role}] from ${parsedDevice.friendlyDeviceName}`);
         return { user, token };
     }
-    async socialLogin(type, token, role = user_model_1.UserRole.CUSTOMER, providedName) {
+    async socialLogin(type, token, role = user_model_1.UserRole.CUSTOMER, providedName, deviceInfo) {
         const allowedSocialRoles = [user_model_1.UserRole.CUSTOMER, user_model_1.UserRole.VENDOR, user_model_1.UserRole.RIDER];
         const safeRole = allowedSocialRoles.includes(role) ? role : user_model_1.UserRole.CUSTOMER;
         if (role && !allowedSocialRoles.includes(role)) {
@@ -351,8 +419,55 @@ class AuthService {
             if (picture && (!user.profileImage || user.profileImage === 'default-profile.png')) {
                 user.profileImage = picture;
             }
-            user.lastLoginAt = new Date();
-            user.lastActiveAt = new Date();
+            const now = new Date();
+            const cleanDevice = deviceInfo || {};
+            const parsedDevice = (0, deviceMeta_util_1.parseFriendlyDeviceName)(cleanDevice);
+            if (user.lastLoginAt && user.email && activity_service_1.default.isNewDevice(user, cleanDevice)) {
+                const userEmail = user.email;
+                const userName = user.name || 'User';
+                const ipDisplay = (cleanDevice.ipAddress || '').replace(/^::ffff:/i, '') || 'Undisclosed';
+                (0, deviceMeta_util_1.resolveLocationFromIp)(cleanDevice.ipAddress)
+                    .then((resolvedLocation) => email_service_1.default.sendNewDeviceLoginAlert(userEmail, {
+                    name: userName,
+                    email: userEmail,
+                    deviceName: parsedDevice.friendlyDeviceName,
+                    ipAddress: ipDisplay,
+                    location: resolvedLocation,
+                    timestamp: now.toUTCString(),
+                }))
+                    .catch(() => undefined);
+            }
+            user.lastLoginAt = now;
+            user.lastActiveAt = now;
+            if (cleanDevice.deviceId || cleanDevice.userAgent) {
+                user.lastLoginDevice = {
+                    deviceId: cleanDevice.deviceId,
+                    deviceName: parsedDevice.friendlyDeviceName,
+                    platform: cleanDevice.platform,
+                    userAgent: cleanDevice.userAgent,
+                    ipAddress: cleanDevice.ipAddress,
+                    loggedInAt: now,
+                };
+                const known = user.knownDevices || [];
+                const idx = known.findIndex((d) => (cleanDevice.deviceId && d.deviceId === cleanDevice.deviceId) ||
+                    (cleanDevice.userAgent && d.userAgent === cleanDevice.userAgent));
+                if (idx >= 0) {
+                    known[idx].lastSeenAt = now;
+                    known[idx].deviceName = parsedDevice.friendlyDeviceName;
+                }
+                else {
+                    known.push({
+                        deviceId: cleanDevice.deviceId,
+                        deviceName: parsedDevice.friendlyDeviceName,
+                        platform: cleanDevice.platform,
+                        userAgent: cleanDevice.userAgent,
+                        ipAddress: cleanDevice.ipAddress,
+                        firstSeenAt: now,
+                        lastSeenAt: now,
+                    });
+                }
+                user.knownDevices = known;
+            }
             await user.save();
         }
         else {
@@ -361,6 +476,19 @@ class AuthService {
             }
             // Generate a secure random password for social accounts
             const randomPassword = crypto_1.default.randomBytes(24).toString('hex') + 'A1!';
+            const now = new Date();
+            const cleanDevice = deviceInfo || {};
+            const parsedDevice = (0, deviceMeta_util_1.parseFriendlyDeviceName)(cleanDevice);
+            const initialDevice = cleanDevice.deviceId || cleanDevice.userAgent
+                ? {
+                    deviceId: cleanDevice.deviceId,
+                    deviceName: parsedDevice.friendlyDeviceName,
+                    platform: cleanDevice.platform,
+                    userAgent: cleanDevice.userAgent,
+                    ipAddress: cleanDevice.ipAddress,
+                    loggedInAt: now,
+                }
+                : undefined;
             user = await user_model_1.default.create({
                 email,
                 name,
@@ -371,10 +499,28 @@ class AuthService {
                 appleId: type === 'apple' ? socialId : undefined,
                 profileImage: picture || 'default-profile.png',
                 isVerified: true,
-                lastLoginAt: new Date(),
-                lastActiveAt: new Date(),
+                lastLoginAt: now,
+                lastActiveAt: now,
+                ...(initialDevice
+                    ? {
+                        lastLoginDevice: initialDevice,
+                        knownDevices: [
+                            {
+                                deviceId: cleanDevice.deviceId,
+                                deviceName: parsedDevice.friendlyDeviceName,
+                                platform: cleanDevice.platform,
+                                userAgent: cleanDevice.userAgent,
+                                ipAddress: cleanDevice.ipAddress,
+                                firstSeenAt: now,
+                                lastSeenAt: now,
+                            },
+                        ],
+                    }
+                    : {}),
             });
         }
+        // 🛡️ One Device, One Account Security Check
+        await this.enforceSingleAccountPerDevice(user, deviceInfo);
         const jwtToken = this.signToken(user._id);
         return { user, token: jwtToken };
     }

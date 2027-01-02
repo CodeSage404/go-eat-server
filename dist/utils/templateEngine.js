@@ -64,7 +64,6 @@ function renderTemplate(templateName, data) {
     const serverBaseUrl = (process.env.API_PUBLIC_URL ||
         process.env.PUBLIC_API_URL ||
         process.env.APP_URL ||
-        process.env.RENDER_EXTERNAL_URL ||
         process.env.SERVER_BASE_URL ||
         'https://api.goeatone.com').replace(/\/$/, '');
     const emailAssetsUrl = `${serverBaseUrl}/email-assets`;
@@ -72,6 +71,10 @@ function renderTemplate(templateName, data) {
     const templateHeroMeta = {
         'welcome-user': {
             title: 'Welcome',
+            hideHeaderTitle: true,
+        },
+        'birthday-wishes': {
+            title: 'Happy Birthday!',
             hideHeaderTitle: true,
         },
         'welcome-partner': {

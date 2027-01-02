@@ -1726,7 +1726,7 @@ class AdminController {
                 throw new appError_1.default("activeBackendEnv must be 'production' or 'development'.", 400);
             }
             const defaultProd = 'https://api.goeatone.com/api/v1';
-            const defaultDev = 'https://go-eat-server-z96s.onrender.com/api/v1';
+            const defaultDev = 'https://api.goeatone.com/api/v1';
             const update = { activeBackendEnv };
             if (typeof productionApiUrl === 'string' && productionApiUrl.trim()) {
                 update.productionApiUrl = productionApiUrl.trim().replace(/\/$/, '');

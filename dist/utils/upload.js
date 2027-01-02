@@ -83,7 +83,6 @@ const saveFileLocally = async (file, req) => {
     const baseUrl = process.env.API_PUBLIC_URL ||
         process.env.PUBLIC_API_URL ||
         process.env.APP_URL ||
-        process.env.RENDER_EXTERNAL_URL ||
         (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
     const secureUrl = `${baseUrl.replace(/\/$/, '')}/uploads/${filename}`;
     return {
@@ -219,9 +218,9 @@ const processBase64Image = async (base64String, req) => {
             const filename = `combo-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
             const filePath = path_1.default.join(uploadDir, path_1.default.basename(filename));
             await fs_1.default.promises.writeFile(filePath, buffer);
-            const baseUrl = process.env.APP_URL ||
-                process.env.RENDER_EXTERNAL_URL ||
-                (req ? `${req.protocol}://${req.get('host')}` : '');
+            const baseUrl = process.env.API_PUBLIC_URL ||
+                process.env.APP_URL ||
+                (req ? `${req.protocol}://${req.get('host')}` : 'https://api.goeatone.com');
             return baseUrl ? `${baseUrl.replace(/\/$/, '')}/uploads/${filename}` : `/uploads/${filename}`;
         }
         catch (localErr) {

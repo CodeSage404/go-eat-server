@@ -7,7 +7,7 @@ exports.startKeepAlivePing = startKeepAlivePing;
 const logger_1 = __importDefault(require("./logger"));
 const PING_INTERVAL = 3 * 60 * 1000; // 3 minutes
 function startKeepAlivePing() {
-    const serverUrl = process.env.RENDER_EXTERNAL_URL || 'https://api.goeatone.com';
+    const serverUrl = (process.env.API_PUBLIC_URL || 'https://api.goeatone.com').replace(/\/$/, '');
     const healthUrl = `${serverUrl}/api/health`;
     logger_1.default.info(`⏰ Initializing self-ping keep-alive service every 3 minutes to: ${healthUrl}`);
     setInterval(async () => {
